@@ -521,6 +521,58 @@
         "generatedBy": "openai",
         "model": "gpt-5.6-luna"
       }
+    },
+    {
+      "filename": "docs/agent-id/whats-new-agent-id.md",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 1,
+      "changes": 6,
+      "patch": "diff --git a/docs/agent-id/whats-new-agent-id.md b/docs/agent-id/whats-new-agent-id.md\nindex 09fb5fd6eff..6b386eafa30 100644\n--- a/docs/agent-id/whats-new-agent-id.md\n+++ b/docs/agent-id/whats-new-agent-id.md\n@@ -2,7 +2,7 @@\n title: What's new in Microsoft Entra Agent ID\n description: Learn about new features and updates in Microsoft Entra Agent ID at general availability, including non-Microsoft integrations, migration guides, and enterprise governance.\n ms.topic: whats-new\n-ms.date: 10/23/2026\n+ms.date: 12/06/2026\n ai-usage: ai-assisted\n #customer-intent: As an IT admin or developer, I want to understand what's new in Microsoft Entra Agent ID at general availability so that I can take advantage of new features for securing AI agents in my organization.\n ---\n@@ -13,6 +13,10 @@ Microsoft Entra Agent ID is now generally available. This release brings first-c\n \n This article summarizes the key capabilities and documentation currently available.\n \n+## Dynamic agent risk (preview)\n+\n+Dynamic agent risk combines correlated signals from Microsoft Entra ID Protection, Microsoft Defender, and Microsoft Purview with an agent's exposure and blast radius to assess overall risk. The updated [Risky agents](../id-protection/concept-risky-agents.md) article explains assessment coverage by agent type, licensing and roles, investigation and remediation, risk-based Conditional Access, and Microsoft Graph and export options.\n+\n ## Local agent authentication (preview)\n \n Microsoft Entra Agent ID now supports local agents as OAuth public clients. An agent running on an endpoint device can sign in a Microsoft Entra user and request delegated access to protected services by using the authorization code flow with PKCE, without storing or presenting a client credential.\n",
+      "baseCommitSha": "3422ea9438be8b1f784c118c68d5fe804438064e",
+      "commitSha": "35acc9e39d9105f8ccb152208eff46db057e53a5",
+      "commitMessage": "Update Risky agents article for Dynamic Agent Risk (#14906)",
+      "commitAuthor": "ebasseri",
+      "commitDate": "2026-12-09 10:21:54 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/agent-id/whats-new-agent-id.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/agent-id/whats-new-agent-id",
+      "eventId": "entra-docs:35acc9e39d9105f8ccb152208eff46db057e53a5:modified:docs/agent-id/whats-new-agent-id.md",
+      "firstSeenAt": "2026-12-09T23:25:37.146Z",
+      "englishSummary": {
+        "category": "New feature",
+        "headline": "Dynamic agent risk is now documented",
+        "summary": "The Risky agents documentation now explains how correlated signals from Microsoft Entra ID Protection, Microsoft Defender, and Microsoft Purview are combined with an agent’s exposure and blast radius to assess overall risk.",
+        "adminImpact": "Administrators should review the updated article to understand the new risk assessment coverage. No action is specified.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-protection/concept-risky-agents.md",
+      "status": "modified",
+      "additions": 71,
+      "deletions": 59,
+      "changes": 130,
+      "patch": "diff --git a/docs/id-protection/concept-risky-agents.md b/docs/id-protection/concept-risky-agents.md\nindex 8253d345f5f..23e2c5ec82a 100644\n--- a/docs/id-protection/concept-risky-agents.md\n+++ b/docs/id-protection/concept-risky-agents.md\n@@ -1,96 +1,108 @@\n ---\n-title: ID Protection for Agents\n-description: Learn about how Microsoft Entra ID Protection identifies risky agents.\n-ms.topic: how-to\n-ms.date: 06/17/2026\n-ms.reviewer: etbasser, owinfrey\n+title: Risky agents (preview)\n+description: Learn how Dynamic agent risk combines security signals to help you prioritize, investigate, and respond to risky agents in Microsoft Entra ID Protection.\n+ms.topic: concept-article\n+ms.date: 12/09/2026\n+author: ebasseri\n+ms.author: etbasser\n+ms.reviewer: celestedg\n+ai-usage: ai-assisted\n+# Customer intent: As a security administrator, I want to understand agent risk so that I can investigate and protect risky agent identities.\n ---\n \n-# ID Protection for agents\n+# Risky agents (preview)\n \n-As organizations adopt, build, and deploy autonomous AI agents, the need to monitor and protect those agents becomes critical. Microsoft Entra ID Protection helps protect your organization by automatically detecting and responding to identity-based risks on agents that have agent identities provided by [Microsoft Entra Agent ID](../agent-id/what-is-microsoft-entra-agent-id.md).\n+Microsoft Security provides a comprehensive agent risk assessment with Dynamic agent risk (preview), combining correlated signals from Microsoft Entra ID Protection, Microsoft Defender, and Microsoft Purview. Instead of evaluating alerts in isolation, it evaluates related runtime alerts alongside an agent's exposure and blast radius to identify attack patterns that individual alerts might miss. This helps you prioritize investigation, remediation, and triggers any enabled risk-based Conditional Access policies configured for agentic flows.\n \n-## Prerequisites\n-\n-### Roles\n+**In this article**\n \n-To use our Risky Agent reports, you must have one of the following administrator roles assigned.\n-- [Security Administrator](../identity/role-based-access-control/permissions-reference.md#security-administrator)\n-- [Security Operator](../identity/role-based-access-control/permissions-reference.md#security-operator)\n-- [Security Reader](../identity/role-based-access-control/permissions-reference.md#security-reader)\n+- [Prerequisites](#prerequisites).\n+- [How Dynamic agent risk works](#how-dynamic-agent-risk-works).\n+- [ID Protection agent risk detections](#id-protection-agent-risk-detections).\n+- [View the report](#view-the-report).\n+- [Investigate risk](#investigate-risk).\n+- [Risk-based Conditional Access for agents](#risk-based-conditional-access-for-agents).\n+- [Microsoft Graph and export](#microsoft-graph-and-export).\n+- [Related content](#related-content).\n \n-To configure policies that use Agent Risk as a condition, you must have the [Conditional Access Administrator](../identity/role-based-access-control/permissions-reference.md#conditional-access-administrator) role assigned.\n+## Prerequisites\n \n ### Licensing\n \n-Starting soon, ID Protection for agents will require a [Microsoft Agent 365 license](https://www.microsoft.com/microsoft-agent-365#plans-and-pricing) to extend protection to agents through [Microsoft Entra Agent ID](../agent-id/what-is-microsoft-entra-agent-id.md#how-to-get-started).\n+- Dynamic agent risk requires **Microsoft 365 E7**.\n+- ID Protection for Agents requires one of the following license plans:\n+  - **Microsoft 365 E7**, which includes Microsoft Agent 365 and Microsoft Entra Suite.\n+  - **Microsoft Agent 365** license paired with at least Microsoft Entra ID P2 or Microsoft 365 E5.\n \n-## How it works\n+For more information, see [Microsoft Agent 365 plans and pricing](https://www.microsoft.com/microsoft-agent-365#plans-and-pricing).\n \n-Because agents can operate autonomously and on behalf of a user, they can display unique sign-in behavior. Agents can take initiative, interact with sensitive data, and operate at scale. Microsoft Entra ID Protection for agents identifies and mitigates risks associated with these capabilities. **Learning Mode** automatically suppresses behavioral alerts for agents that lack sufficient activity history, preventing false positives during onboarding and after periods of inactivity. A separate detection runs in parallel to ensure genuinely malicious early-life behavior is still caught. Once an agent exhibits suspicious behavior, ID Protection flags the activity as risky.\n+### Roles\n \n-## Activities contributing to risk\n+The following roles apply to tasks in the Microsoft Entra admin center:\n \n-The following table provides the anomalous activities that can contribute to the agent being flagged for risk. At this time, all risk detections for risky agents are offline.\n+| Task | Required role |\n+| --- | --- |\n+| View the Risky agents report. | [Security Reader](../identity/role-based-access-control/permissions-reference.md#security-reader), [Security Operator](../identity/role-based-access-control/permissions-reference.md#security-operator), [Security Administrator](../identity/role-based-access-control/permissions-reference.md#security-administrator), [Compliance Administrator](../identity/role-based-access-control/permissions-reference.md#compliance-administrator), [AI Administrator](../identity/role-based-access-control/permissions-reference.md#ai-administrator), [AI Reader](../identity/role-based-access-control/permissions-reference.md#ai-reader), [Global Reader](../identity/role-based-access-control/permissions-reference.md#global-reader), or [Global Administrator](../identity/role-based-access-control/permissions-reference.md#global-administrator) |\n+| Confirm compromise, confirm safe, or dismiss risk. | [Security Administrator](../identity/role-based-access-control/permissions-reference.md#security-administrator) |\n+| Configure risk-based Conditional Access policies. | [Conditional Access Administrator](../identity/role-based-access-control/permissions-reference.md#conditional-access-administrator) |\n \n-> [!NOTE]\n-> In on-behalf-of (OBO) flows, where an agent acts using a user's delegated permissions, risky activity is attributed to the **user** rather than the agent. This approach targets remediation at the compromised user session without disrupting the agent for other users. Unless noted otherwise, risk detections in this table apply only to autonomous agent activity.\n+## How Dynamic agent risk works\n \n-| Agent risk detection | Description | riskEventType |\n-|---------------------|------------------------------------|----|\n-| Confirmed compromised | Admin confirmed agent compromised | adminConfirmedAgentCompromised |\n-| Early life malicious activity | Newly created agent immediately exhibited multiple suspicious behavior patterns, acting like an attacker.| earlyLifeMaliciousActivity |\n-| Entra Directory Reconnaissance | Agent performed suspicious reconnaissance or high-risk directory operations. | entraDirectoryReconnaissance |\n-| Failed access attempt | Agent attempted and failed to access resources for which it isn't authorized. This detection can indicate an attacker is attempting to replay an agent's token against an unauthorized resource. | failedAccessAttempt |\n-| Microsoft Entra threat intelligence | Microsoft identified activity that is consistent with known attack patterns based on its internal and external threat intelligence sources. | threatIntelligenceAccount |\n-| Sign-in spike | Agent made a higher number of sign-ins compared to its usual sign-in frequency. This spike can be an indicator that an attacker is using automation or a toolkit. | signInSpike |\n-| Suspicious credential usage | This detection flags when new credentials are added to agent blueprints and then actually used. | suspiciousCredentialUsage |\n-| Unfamiliar resource access | Agent targeted resources that it doesn't usually access. This detection can mean that an attacker is trying to access sensitive resources beyond the agent's intended purpose. | unfamiliarResourceAccess |\n+[!INCLUDE [dynamic-agent-risk-how-it-works](~/includes/dynamic-agent-risk-how-it-works.md)]\n \n-## View the risky agent report\n+<a id=\"activities-contributing-to-risk\"></a>\n \n-The **Risky Agents** report provides a list of all agents that were flagged for risky behavior. A summary of risky agents appears on the [ID Protection Dashboard](id-protection-dashboard.md). This snapshot view provides an overview of the number of agents flagged for risk by risk level. Select **View risky agents** to open the full report.\n+## ID Protection agent risk detections\n \n-You can also navigate directly to the **Risky Agents** report from the ID Protection navigation menu. Filter and sort to find specific agents, risk states, or risk levels.\n+Microsoft Entra ID Protection generates its own agent risk detections in addition to signals from other Microsoft security products. These detections are calculated offline and apply to autonomous agent activity. In on-behalf-of flows, risky activity contributes to the user's risk instead.\n \n-:::image type=\"content\" source=\"media/concept-risky-agents/risky-agents-report.png\" alt-text=\"Screenshot showing the Risky agents report.\" lightbox=\"media/concept-risky-agents/risky-agents-report.png\":::\n+| Agent risk detection | Description | `riskEventType` |\n+| --- | --- | --- |\n+| Confirmed compromised | Admin confirmed agent compromised | `adminConfirmedAgentCompromised` |\n+| Early life malicious activity | Newly created agent immediately exhibited multiple suspicious behavior patterns, acting like an attacker. | `earlyLifeMaliciousActivity` |\n+| Microsoft Entra directory reconnaissance | Agent performed suspicious reconnaissance or high-risk directory operations. | `entraDirectoryReconnaissance` |\n+| Failed access attempt | Agent attempted and failed to access resources for which it isn't authorized. This detection can indicate an attacker is attempting to replay an agent's token against an unauthorized resource. | `failedAccessAttempt` |\n+| Microsoft Entra threat intelligence | Microsoft identified activity that is consistent with known attack patterns based on its internal and external threat intelligence sources. | `threatIntelligenceAccount` |\n+| Sign-in spike | Agent made a higher number of sign-ins compared to its usual sign-in frequency. This spike can be an indicator that an attacker is using automation or a toolkit. | `signInSpike` |\n+| Suspicious credential usage | This detection flags when new credentials are added to agent blueprints and then actually used. | `suspiciousCredentialUsage` |\n+| Unfamiliar resource access | Agent targeted resources that it doesn't usually access. This detection can mean that an attacker is trying to access sensitive resources beyond the agent's intended purpose. | `unfamiliarResourceAccess` |\n \n-You can take action on agents directly from the report, including:\n-- **Confirm compromise**: Select after manual investigation or automated detection confirms the account is compromised. This step is useful as part of incident response to prevent further damage. Confirm compromise automatically sets the risk level to High and creates an event in the agent's **Risk detections**. This action triggers risk-based Conditional Access policies that are configured to block access on High Agent Risk.\n-- **Confirm safe**: Marks the user as safe after investigation and clears any active risk state for that user by setting risk level to None. Use this option when you want to mark a false positive and for the system to avoid flagging similar activity.\n-- **Dismiss risk**: Tells the system that the detected risk for an agent is no longer relevant after investigation, or is a benign true positive where you want the system to continue to flag similar activity.\n-- **Disable**: Prevents all sign-ins for that agent across Microsoft Entra ID and connected apps.\n+To avoid false positives, Microsoft Entra ID Protection runs a learning mode period that suppresses behavioral alerts for agents with insufficient activity history, except for the Early life malicious activity detection, which can still fire during that time.\n \n-## View the risky agent details\n+## View the report\n \n-In the risky agent report, select an entry to view the full details including the corresponding risk detections for that agent. Just like with all ID Protection risk reports, you can take action on the agent directly from the report or from the details view.\n+1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) as at least a Security Reader.\n+1. Browse to **ID Protection** > **Risky agents**.\n+1. Filter and sort agents by risk level or risk state.\n \n-**Risky agent details** include:\n-- Agent display name and ID\n-- Risk state and risk level\n-- Agent type and sponsors (if specified)\n+Select an agent to view its overall risk, exposure, blast radius, runtime risk, and supporting evidence.\n \n-You can also navigate to the **Risk Detections** report and select the **Agent detections** tab to view a full list of the detection risk events from up to the past 90 days. Risk detections are retained for up to 90 days for investigation purposes.\n+## Investigate risk\n \n-:::image type=\"content\" source=\"media/concept-risky-agents/risky-agent-details.png\" alt-text=\"Screenshot showing the Risky agent details.\" lightbox=\"media/concept-risky-agents/risky-agent-details.png\":::\n+[!INCLUDE [dynamic-agent-risk-investigate](~/includes/dynamic-agent-risk-investigate.md)]\n \n ## Risk-based Conditional Access for agents\n \n-Use [Conditional Access for agents](../identity/conditional-access/agent-id.md) to set risk policies that block risky agents from accessing resources or other agents. Use this [Conditional Access template](https://aka.ms/CreateAgentRiskPolicy) to simplify deploying this policy in your organization.\n+Use [Conditional Access for agents](../identity/conditional-access/agent-id.md) to block agent access based on overall risk. Start with the [agent risk policy template](https://aka.ms/CreateAgentRiskPolicy).\n \n-## Microsoft Graph\n+Existing policies now evaluate compounded Dynamic agent risk, so more agents might meet their thresholds. Review results in report-only mode before enforcing policies.\n \n-You can also query risky agents [using the Microsoft Graph API](/graph/use-the-api). There are two collections in the [ID Protection APIs](/graph/api/resources/identityprotection-overview).\n+## Microsoft Graph and export\n \n-   - `riskyAgents`\n-   - `agentRiskDetections`\n+Use the [Microsoft Graph ID Protection APIs](/graph/api/resources/identityprotection-overview):\n \n-## Export risk data\n+- `/riskyAgents`: Query Dynamic agent risk.\n+- `/agentRiskDetections`: Query Microsoft Entra ID Protection runtime detections.\n \n-You can export data by configuring [diagnostic settings in Microsoft Entra ID](howto-export-risk-data.md) to send risk data to a Log Analytics workspace, archive it to a storage account, stream it to an event hub, or send it to a SIEM solution.\n+Configure [diagnostic settings](howto-export-risk-data.md) to export `RiskyAgents` and `AgentRiskEvents` data to Log Analytics, a storage account, an event hub, or a partner SIEM.\n+\n+> [!NOTE]\n+> Some details on dynamic agent risk are not included in these endpoints or tables.\n \n ## Related content\n \n-- [Manage agent identities in your organization](/entra/agent-id/manage-agent-identities-organization) - Overview of agent identity management across the full lifecycle.\n-- [Conditional Access for Agent ID](../identity/conditional-access/agent-id.md) - Enforce Zero Trust policies across agent identity token acquisition flows.\n-- [Governing Agent Identities](../id-governance/agent-id-governance-overview.md) - Preventive governance approaches including access packages and sponsor oversight.\n+- [Observability in Microsoft Agent 365](/microsoft-agent-365/admin/monitor-agents).\n+- [Understand AI agent risk in Microsoft Defender](/defender-xdr/security-for-ai/ai-agent-risk-assessment).\n+- [Monitoring agents with Insider Risk Management](/purview/insider-risk-management-monitoring-agents).\n+- [Manage agent identities in your organization](../agent-id/manage-agent-identities-admin.md).\n+- [Conditional Access for agents](../identity/conditional-access/agent-id.md).\n",
+      "baseCommitSha": "3422ea9438be8b1f784c118c68d5fe804438064e",
+      "commitSha": "35acc9e39d9105f8ccb152208eff46db057e53a5",
+      "commitMessage": "Update Risky agents article for Dynamic Agent Risk (#14906)",
+      "commitAuthor": "ebasseri",
+      "commitDate": "2026-12-09 10:21:54 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-protection/concept-risky-agents.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-protection/concept-risky-agents",
+      "eventId": "entra-docs:35acc9e39d9105f8ccb152208eff46db057e53a5:modified:docs/id-protection/concept-risky-agents.md",
+      "firstSeenAt": "2026-12-09T23:25:37.201Z",
+      "englishSummary": {
+        "category": "New feature",
+        "headline": "Risky agents documentation now covers Dynamic agent risk",
+        "summary": "The article adds Dynamic agent risk (preview), which correlates signals from Microsoft Entra ID Protection, Defender, and Purview. It also documents licensing, roles, detections, reporting, investigation, Conditional Access, and Graph export.",
+        "adminImpact": "Administrators evaluating this capability should review the listed license requirements and role assignments for viewing reports, managing risk, and configuring policies.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
     }
   ],
   "deletedFiles": [],
@@ -566,19 +618,20 @@
     }
   ],
   "summary": {
-    "totalCommits": 7,
-    "totalFiles": 20,
+    "totalCommits": 8,
+    "totalFiles": 22,
     "authors": [
       "ArvindHarinder1",
       "Cala Zubair",
       "Hamsika-45",
       "Namita Singh",
       "Roshni Rajavadivel",
-      "Tim Larson"
+      "Tim Larson",
+      "ebasseri"
     ]
   },
   "englishSummary": {
-    "overview": "Today's report includes 2 new, 18 updated, and 0 removed Microsoft Entra documentation files across 8 documentation areas.",
+    "overview": "Today's report includes 2 new, 20 updated, and 0 removed Microsoft Entra documentation files across 9 documentation areas.",
     "groups": [
       {
         "category": "New feature",
@@ -605,9 +658,10 @@
       {
         "category": "Doc update",
         "title": "id-protection",
-        "summary": "The risk detections page now describes detection of unusual reuse of authentication identifiers across multiple users or tenants. It is calculated offline and requires Microsoft Entra ID Free or P1.",
+        "summary": "The risk detections page now describes detection of unusual reuse of authentication identifiers across multiple users or tenants. It is calculated offline and requires Microsoft Entra ID Free or P1. The article adds Dynamic agent risk (preview), which correlates signals from Microsoft Entra ID Protection, Defender, and Purview. It also documents licensing, roles, detections, reporting, investigation, Conditional Access, and Graph export.",
         "sourceFiles": [
-          "docs/id-protection/concept-identity-protection-risks.md"
+          "docs/id-protection/concept-identity-protection-risks.md",
+          "docs/id-protection/concept-risky-agents.md"
         ]
       },
       {
@@ -655,6 +709,14 @@
         "sourceFiles": [
           "docs/identity/app-provisioning/how-to-account-discovery.md"
         ]
+      },
+      {
+        "category": "New feature",
+        "title": "agent-id",
+        "summary": "The Risky agents documentation now explains how correlated signals from Microsoft Entra ID Protection, Microsoft Defender, and Microsoft Purview are combined with an agent’s exposure and blast radius to assess overall risk.",
+        "sourceFiles": [
+          "docs/agent-id/whats-new-agent-id.md"
+        ]
       }
     ],
     "highlights": [
@@ -671,7 +733,7 @@
       {
         "category": "Doc update",
         "headline": "id-protection",
-        "detail": "The risk detections page now describes detection of unusual reuse of authentication identifiers across multiple users or tenants. It is calculated offline and requires Microsoft Entra ID Free or P1."
+        "detail": "The risk detections page now describes detection of unusual reuse of authentication identifiers across multiple users or tenants. It is calculated offline and requires Microsoft Entra ID Free or P1. The article adds Dynamic agent risk (preview), which correlates signals from Microsoft Entra ID Protection, Defender, and Purview. It also documents licensing, roles, detections, reporting, investigation, Conditional Access, and Graph export."
       },
       {
         "category": "Doc update",
@@ -697,6 +759,11 @@
         "category": "Doc update",
         "headline": "identity/app-provisioning",
         "detail": "The article’s list of connectors and provisioning scenarios that don’t support user or group discovery was updated."
+      },
+      {
+        "category": "New feature",
+        "headline": "agent-id",
+        "detail": "The Risky agents documentation now explains how correlated signals from Microsoft Entra ID Protection, Microsoft Defender, and Microsoft Purview are combined with an agent’s exposure and blast radius to assess overall risk."
       }
     ],
     "generatedBy": "fallback"
