@@ -25,6 +25,32 @@
         "generatedBy": "openai",
         "model": "gpt-5.6-luna"
       }
+    },
+    {
+      "filename": "docs/identity-platform/how-to-native-authentication-ios.md",
+      "status": "added",
+      "additions": 197,
+      "deletions": 0,
+      "changes": 197,
+      "patch": "diff --git a/docs/identity-platform/how-to-native-authentication-ios.md b/docs/identity-platform/how-to-native-authentication-ios.md\nnew file mode 100644\nindex 00000000000..40377c5d73a\n--- /dev/null\n+++ b/docs/identity-platform/how-to-native-authentication-ios.md\n@@ -0,0 +1,197 @@\n+---\n+title: Use Embedded Native Authentication V2 in an iOS App\n+description: Learn how to use Swift to sign customers in, create accounts, and reset passwords in an iOS app with Microsoft Entra External ID.\n+ms.topic: how-to\n+ms.custom: msecd-doc-authoring-1033\n+ms.date: 12/15/2026\n+ai-usage: ai-generated\n+# Customer intent: As an iOS developer, I want to connect my app's screens to the authentication steps my external tenant requires.\n+---\n+\n+# Use embedded native authentication V2 in an iOS app\n+\n+With embedded native authentication, you build the screens in your iOS app and Microsoft Entra External ID determines which step comes next. For example, after you submit an email address, the service might ask for a password or offer a choice of methods. Wait for that response before you show the next screen.\n+\n+Native authentication V2 is generally available on iOS. This guide uses the Microsoft Authentication Library (MSAL) for iOS and macOS. Installing the SDK doesn't enable authentication methods or single sign-on in your tenant.\n+\n+## Prerequisites\n+\n+- [Configure an app for embedded native authentication](how-to-native-authentication-configure-app.md) in an external tenant. Enable public client and native authentication flows and associate the app with a sign-up and sign-in user flow.\n+- Record the application (client) ID, tenant subdomain, and directory (tenant) ID. Don't include a client secret in your app.\n+- If your app uses browser sign-in or browser fallback, register an iOS redirect URI for your bundle ID and configure the matching URL scheme in your iOS app. Native authentication alone doesn't require a redirect URI.\n+- Use Xcode and a Swift project that targets iOS 17 or later. In **Signing & Capabilities**, add **Keychain Sharing** and the `com.microsoft.adalcache` group.\n+- To call a protected API, configure its delegated permissions and obtain the required consent.\n+\n+## Add MSAL and create a client\n+\n+1. In Xcode, select **File** > **Add Package Dependencies** and enter `https://github.com/AzureAD/microsoft-authentication-library-for-objc`.\n+1. Under **Dependency Rule**, select **Up to Next Major Version**. Set the minimum version to the [latest stable MSAL release](https://github.com/AzureAD/microsoft-authentication-library-for-objc/releases) and add the **MSAL** product to your app target.\n+1. Create one client with your registered app's settings. Pass the tenant subdomain without `.ciamlogin.com` and the directory ID as a UUID. The following example uses the default tenant domain.\n+\n+```swift\n+import Foundation\n+import MSAL\n+\n+func makeClient(clientID: String, subdomain: String, tenantID: UUID) throws\n+    -> MSALNativeAuthPublicClientApplication {\n+    guard let url = URL(string: \"https://\\(subdomain).ciamlogin.com/\\(tenantID.uuidString)/\") else {\n+        throw URLError(.badURL)\n+    }\n+    let authority = try MSALCIAMAuthority(url: url)\n+    let config = MSALNativeAuthPublicClientApplicationConfig(\n+        clientId: clientID, authority: authority, challengeTypes: []\n+    )\n+    return try MSALNativeAuthPublicClientApplication(nativeAuthConfiguration: config)\n+}\n+```\n+\n+Use the full authority URL rather than the `tenantSubdomain` initializer. Native HTTP requests don't require a custom domain or a cross-origin resource sharing (CORS) proxy. V2 ignores `challengeTypes`. If your app also uses V1, keep the challenge types that V1 needs.\n+\n+## Connect a password screen to the flow\n+\n+Implement `MSALNativeAuthFlowDelegate` through the protocols for the steps your app handles. Each callback supplies a state object. Retain that object until the user responds, and use it to continue the same flow instead of starting another request.\n+\n+This example handles a password prompt, completion, and errors. Supply closures that present your password screen, show the signed-in account, and handle errors. Keep a strong reference to the delegate while the flow is active.\n+\n+```swift\n+@MainActor\n+final class PasswordFlow: NSObject, MSALNativeAuthPasswordRequiredDelegate {\n+    private var step: MSALNativeAuthPasswordRequiredState?\n+    let showPassword: () -> Void\n+    let signedIn: (MSALNativeAuthUserAccountResult) -> Void\n+    let showError: (MSALNativeAuthFlowError) -> Void\n+\n+    init(showPassword: @escaping () -> Void,\n+         signedIn: @escaping (MSALNativeAuthUserAccountResult) -> Void,\n+         showError: @escaping (MSALNativeAuthFlowError) -> Void) {\n+        self.showPassword = showPassword\n+        self.signedIn = signedIn\n+        self.showError = showError\n+    }\n+\n+    func onPasswordRequired(state: MSALNativeAuthPasswordRequiredState,\n+                            scenario: MSALNativeAuthFlowScenario) {\n+        step = state\n+        showPassword()\n+    }\n+\n+    func submit(_ password: String) {\n+        step?.submitPassword(password, delegate: self)\n+    }\n+\n+    func onFlowCompleted(result: MSALNativeAuthUserAccountResult,\n+                         scenario: MSALNativeAuthFlowScenario) {\n+        step = nil\n+        signedIn(result)\n+    }\n+\n+    func onFlowError(error: MSALNativeAuthFlowError,\n+                     scenario: MSALNativeAuthFlowScenario) {\n+        if !error.isInvalidPassword {\n+            step = nil\n+        }\n+        showError(error)\n+    }\n+}\n+```\n+\n+Call `submit(_:)` only after `onPasswordRequired` presents the password screen. Use a secure text field and don't store the password. Disable the submit button while a request is in progress. Keep a separate delegate for each journey. The `scenario` value identifies the kind of journey, not a unique request.\n+\n+> [!IMPORTANT]\n+> The example handles only a password step. If the service requests a step whose protocol your delegate doesn't implement, MSAL reports `isNotImplemented`. Add the [other callbacks](#handle-the-next-step) your user flow can request before testing with customers.\n+\n+## Start a journey\n+\n+Call one of the following functions from the corresponding screen. Pass your retained delegate as `flow`. Set delegated scopes and claims when you start the journey, not when you submit a password or finish account creation.\n+\n+### Sign in\n+\n+Pass the customer's email address or a username that your tenant supports. Don't pass a password in the entry parameters.\n+\n+```swift\n+@MainActor\n+func signIn(client: MSALNativeAuthPublicClientApplication, username: String,\n+            scopes: [String], claims: MSALClaimsRequest?, flow: MSALNativeAuthFlowDelegate) {\n+    let parameters = MSALNativeAuthSignInParametersV2(username: username)\n+    parameters.scopes = scopes\n+    parameters.claimsRequest = claims\n+    client.signInV2(parameters: parameters, delegate: flow)\n+}\n+```\n+\n+### Create an account\n+\n+Provide any profile values you've already collected. If MSAL requests more [user attributes](concept-native-authentication-user-attributes.md), build the form from `state.attributes` and submit a `[String: Any]` dictionary.\n+\n+```swift\n+@MainActor\n+func signUp(client: MSALNativeAuthPublicClientApplication, email: String,\n+            attributes: [String: Any]?, scopes: [String], claims: MSALClaimsRequest?,\n+            flow: MSALNativeAuthFlowDelegate) {\n+    let parameters = MSALNativeAuthSignUpParametersV2(username: email)\n+    parameters.attributes = attributes\n+    parameters.scopes = scopes\n+    parameters.claimsRequest = claims\n+    client.signUpV2(parameters: parameters, delegate: flow)\n+}\n+```\n+\n+If the account already exists, explain that the next step signs the customer in rather than creating another account. If the account has multiple supported authentication methods, MSAL first calls `onAuthMethodSelectionRequired` with the `.signIn` scenario, even though your app started sign-up. Show `state.authMethods` and call `selectAuthMethod(_:delegate:)` with the customer's selection. After selection, handle `onPasswordRequired` or `onCodeRequired`. When there's only one supported method, MSAL skips selection and calls `onExistingAccountPasswordRequired` or `onExistingAccountCodeRequired` instead. Use the state that MSAL returns to continue.\n+\n+### Reset a password\n+\n+Start with the account identifier. Offer only the recovery methods the service returns. After verification, ask the customer to enter and confirm a new password. MSAL checks when the password update finishes.\n+\n+```swift\n+@MainActor\n+func resetPassword(client: MSALNativeAuthPublicClientApplication, username: String,\n+                   scopes: [String], claims: MSALClaimsRequest?, flow: MSALNativeAuthFlowDelegate) {\n+    let parameters = MSALNativeAuthResetPasswordParametersV2(username: username)\n+    parameters.scopes = scopes\n+    parameters.claimsRequest = claims\n+    client.resetPasswordV2(parameters: parameters, delegate: flow)\n+}\n+```\n+\n+## Handle the next step\n+\n+For each callback, replace the previous state with the new one. Pass the same delegate to the continuation. For example, implement `MSALNativeAuthCodeRequiredDelegate` for `onCodeRequired`. Don't assume that every customer receives the same sequence of prompts.\n+\n+| Callback | What to do with the returned state |\n+| --- | --- |\n+| `onAuthMethodSelectionRequired` | Show `state.authMethods`. Pass the customer's selection from that list to `selectAuthMethod(_:delegate:)`. |\n+| `onCodeRequired` or `onExistingAccountCodeRequired` | Show the destination and code length. Call `submitCode(_:delegate:)` or `resendCode(delegate:)`. |\n+| `onPasswordRequired` or `onExistingAccountPasswordRequired` | Collect the password and call `submitPassword(_:delegate:)`. |\n+| `onAttributesRequired` | Call `submitAttributes(_:delegate:)` with the collected values. |\n+| `onMFAVerificationRequired` | Verify a registered factor with `submitChallenge(_:delegate:)`. To resend the challenge, call `resendChallenge(delegate:)`. |\n+| `onStrongAuthRegistrationRequired` | Only when the service requests registration, collect a contact for an offered method and call `selectAuthMethod(_:verificationContact:delegate:)`. |\n+| `onStrongAuthVerificationRequired` | Verify the new contact with `submitChallenge(_:delegate:)` or request another code with `resendChallenge(delegate:)`. |\n+| `onNewPasswordRequired` | Call `submitNewPassword(_:delegate:)` with the confirmed password. |\n+| `onSignInAfterSignUpRequired` or `onSignInAfterResetPasswordRequired` | Offer to sign in with `state.signIn(delegate: flow)` or return to the sign-in screen. Don't pass another parameter object. |\n+\n+MSAL for iOS doesn't support SMS as a primary sign-in method, even if your tenant uses SMS verification for recovery or multifactor authentication (MFA).\n+\n+## Handle errors and completion\n+\n+In `onFlowError`, stop the loading indicator. Show a message the customer can act on, not the raw error. Don't log passwords, codes, tokens, or profile values.\n+\n+- For `isInvalidPassword`, `isInvalidCode`, or `isInvalidChallenge`, let the customer correct the input if the state is still usable.\n+- For `isInvalidAttributes` after `onAttributesRequired`, keep the form and its metadata. Correct and resubmit the values with the active attribute state. Don't wait for a replacement callback.\n+- MSAL can automatically submit values from `parameters.attributes` before calling `onAttributesRequired`. If the service rejects those values and no attribute state was returned, don't try to resubmit through another state. Let the customer correct the values and restart with a new `signUpV2` call and corrected `parameters.attributes`. Alternatively, restart with `parameters.attributes` set to `nil` and collect the values when `onAttributesRequired` returns an attribute state.\n+- If the transaction expires or the state is no longer usable, discard it and restart. For `isBrowserRequired`, offer [browser fallback](concept-native-authentication-web-fallback.md) if you've configured it.\n+\n+Account creation and password reset don't sign the customer in. Wait for `onFlowCompleted` before showing authenticated content. Retain the `MSALNativeAuthUserAccountResult` and use `getAccessToken(parameters:delegate:)` with a separate `CredentialsDelegate` to request an access token for your API. Handle both success and failure.\n+\n+On the next launch, call `client.getNativeAuthUserAccount()`. If it returns `nil`, show sign-in. For local sign-out, call `signOut()` on the account result and clear the app's account information.\n+\n+## Verify the integration\n+\n+1. Use a test account to sign in. Check that an incorrect password lets you retry without starting a second flow.\n+1. Create a test account and verify that your app waits for sign-in to finish before showing authenticated content.\n+1. Reset the password and sign in with the new password. If the user flow requires MFA, test with a registered factor and request a replacement code.\n+\n+## Upgrade from a preview\n+\n+If you used a preview of native authentication V2, [update MSAL to the latest stable release](#add-msal-and-create-a-client). Replace the entry parameters with the V2 types shown above, move password collection into the state callbacks, and remove parameters other than the delegate from post-journey sign-in. Replace `onAttributesInvalid` with the `isInvalidAttributes` error check.\n+\n+If your app uses V1, follow [Migrate embedded native authentication from V1 to V2](how-to-migrate-native-authentication-v1-v2.md#ios-migration). Updating the package alone doesn't switch your app to V2.\n",
+      "baseCommitSha": "e5be42b5b117195547e535b41667a406dae08031",
+      "commitSha": "2be8b44d23999f5caad51aa209f339b7ebc37bcc",
+      "commitMessage": "External ID: Document embedded native authentication V2 on iOS (#15285)",
+      "commitAuthor": "Sergei Demchenko",
+      "commitDate": "2026-12-16 11:17:07 -0700",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/how-to-native-authentication-ios.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-native-authentication-ios",
+      "eventId": "entra-docs:2be8b44d23999f5caad51aa209f339b7ebc37bcc:added:docs/identity-platform/how-to-native-authentication-ios.md",
+      "firstSeenAt": "2026-12-16T20:20:04.467Z",
+      "englishSummary": {
+        "category": "Generally available",
+        "headline": "Embedded Native Authentication V2 guidance added for iOS",
+        "summary": "A new guide explains how to use Swift and MSAL to implement sign-in, account creation, password reset, and flow callbacks in an iOS app.",
+        "adminImpact": "To support this scenario, configure the external tenant app for public client and native authentication flows, and associate it with a sign-up and sign-in user flow.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
     }
   ],
   "modifiedFiles": [
@@ -261,22 +287,286 @@
         "generatedBy": "openai",
         "model": "gpt-5.6-luna"
       }
+    },
+    {
+      "filename": "docs/identity-platform/concept-native-authentication.md",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 1,
+      "changes": 3,
+      "patch": "diff --git a/docs/identity-platform/concept-native-authentication.md b/docs/identity-platform/concept-native-authentication.md\nindex 49a923fa9d2..ad552b13114 100644\n--- a/docs/identity-platform/concept-native-authentication.md\n+++ b/docs/identity-platform/concept-native-authentication.md\n@@ -60,7 +60,7 @@ For supported custom authentication extension events, see the [approach comparis\n \n ## Integration responsibilities\n \n-Use the configuration guide and API references for a direct integration, or use a documented JavaScript, Android, or Apple SDK. The [SDK quickstart](quickstart-native-authentication.md) configures a React Next.js sample. SDK entry points and supported continuation interfaces are specific to the package and platform.\n+Use the configuration guide and API references for a direct integration, or use a documented JavaScript, Android, or Apple SDK. Follow the [SDK quickstart](quickstart-native-authentication.md) for a React Next.js sample or the [iOS guide](how-to-native-authentication-ios.md) for Swift examples. SDK entry points and supported continuation interfaces are specific to the package and platform.\n \n | Responsibility | What your application implements |\n | --- | --- |\n@@ -109,6 +109,7 @@ For native authentication, when reauthentication is required by the policy, Micr\n ## Next steps\n \n - [Run the SDK sign-in quickstart](quickstart-native-authentication.md).\n+- [Use embedded native authentication V2 in an iOS app](how-to-native-authentication-ios.md).\n - [Configure an application for native authentication](how-to-native-authentication-configure-app.md).\n - [Implement the Native Authentication API](reference-native-authentication.md).\n - [Review SDK compatibility and migration](how-to-migrate-native-authentication-v1-v2.md).\n",
+      "baseCommitSha": "e5be42b5b117195547e535b41667a406dae08031",
+      "commitSha": "2be8b44d23999f5caad51aa209f339b7ebc37bcc",
+      "commitMessage": "External ID: Document embedded native authentication V2 on iOS (#15285)",
+      "commitAuthor": "Sergei Demchenko",
+      "commitDate": "2026-12-16 11:17:07 -0700",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/concept-native-authentication.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/concept-native-authentication",
+      "eventId": "entra-docs:2be8b44d23999f5caad51aa209f339b7ebc37bcc:modified:docs/identity-platform/concept-native-authentication.md",
+      "firstSeenAt": "2026-12-16T20:20:04.444Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Native authentication docs add iOS V2 guidance",
+        "summary": "The documentation now links to an iOS guide with Swift examples and specifically documents using embedded native authentication V2 in an iOS app.",
+        "adminImpact": "Administrators supporting iOS integrations can use the new guide; no required action is stated.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 5,
+      "changes": 10,
+      "patch": "diff --git a/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md b/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md\nindex 7de8a402990..a4e3be9167f 100644\n--- a/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md\n+++ b/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md\n@@ -2,7 +2,7 @@\n title: Migrate Embedded native authentication from V1 to V2\n description: Update a V1 integration for response-driven Embedded native authentication, including SDK interfaces, authorization, attributes, errors, and tokens.\n ms.topic: how-to\n-ms.date: 11/17/2026\n+ms.date: 12/15/2026\n ms.custom: msecd-doc-authoring-1030\n ai-usage: ai-generated\n #customer intent: As an application developer, I want to migrate my V1 integration so that my app follows the V2 authentication contract.\n@@ -56,12 +56,12 @@ CORS and proxy configuration apply to cross-origin browser calls from SPAs with\n \n ## SDK compatibility\n \n-Use the following Microsoft Authentication Library (MSAL) versions or later for V1-to-V2 migration. See the linked SDK documentation for platform prerequisites and setup instructions.\n+Use a Microsoft Authentication Library (MSAL) release that supports the V2 interfaces for your platform. See the linked SDK documentation for platform prerequisites and setup instructions.\n \n-| Platform | SDK and minimum version | V2 interface |\n+| Platform | SDK requirements | V2 interface |\n | --- | --- | --- |\n | **Android** | [MSAL for Android](https://github.com/AzureAD/microsoft-authentication-library-for-android/) (`com.microsoft.identity.client:msal`) 8.7.0 or later. | `INativeAuthPublicClientApplication.signInV2`, `signUpV2`, and `resetPasswordV2`; unified `NativeAuthResultV2` results. |\n-| **iOS and macOS** | [MSAL for iOS and macOS releases](https://github.com/AzureAD/microsoft-authentication-library-for-objc/releases) 2.18.1 or later. | `MSALNativeAuthPublicClientApplication` V2 entry points; scenario-specific parameter types, shared `MSALNativeAuthFlowDelegate`, and typed per-state delegates. |\n+| **iOS and macOS** | Use the latest stable release of [MSAL for iOS and macOS](https://github.com/AzureAD/microsoft-authentication-library-for-objc/releases). | `MSALNativeAuthPublicClientApplication` V2 entry points; scenario-specific parameter types, shared `MSALNativeAuthFlowDelegate`, and typed per-state delegates. |\n | **JavaScript and TypeScript** | [MSAL for JavaScript releases](https://github.com/AzureAD/microsoft-authentication-library-for-js/releases) (`@azure/msal-browser`) 5.29.1 or later. | `ICustomAuthPublicClientApplicationV2` with `signInV2`, `signUpV2`, and `resetPasswordV2`; use the matching V2 input, result, and state types. |\n \n Display only methods returned for the transaction. Use the shared [method and journey matrix](../external-id/customers/concept-supported-features-customers.md#methods-and-journeys-by-approach) for service capabilities, then check the selected SDK implementation:\n@@ -89,7 +89,7 @@ The [Android sample](https://github.com/Azure-Samples/ms-identity-ciam-native-au\n \n Use `MSALNativeAuthSignInParametersV2`, `MSALNativeAuthSignUpParametersV2`, and `MSALNativeAuthResetPasswordParametersV2` with their respective V2 entry points.\n \n-The [iOS sample](https://github.com/Azure-Samples/ms-identity-ciam-native-auth-ios-sample) demonstrates V1 and V2 journeys. Follow the sample's setup instructions for its platform requirements.\n+For Swift examples, see [Use embedded native authentication V2 in an iOS app](how-to-native-authentication-ios.md). The [iOS sample](https://github.com/Azure-Samples/ms-identity-ciam-native-auth-ios-sample) demonstrates V1 and V2 journeys. Follow the sample's setup instructions for its platform requirements.\n \n - Implement `MSALNativeAuthFlowDelegate` and each required per-state protocol. The callback handler needs to conform to the corresponding state protocol.\n - Handle `onFlowCompleted(result:scenario:)` and `onFlowError(error:scenario:)`. Missing state-protocol implementation produces `isNotImplemented`.\n",
+      "baseCommitSha": "e5be42b5b117195547e535b41667a406dae08031",
+      "commitSha": "2be8b44d23999f5caad51aa209f339b7ebc37bcc",
+      "commitMessage": "External ID: Document embedded native authentication V2 on iOS (#15285)",
+      "commitAuthor": "Sergei Demchenko",
+      "commitDate": "2026-12-16 11:17:07 -0700",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-migrate-native-authentication-v1-v2",
+      "eventId": "entra-docs:2be8b44d23999f5caad51aa209f339b7ebc37bcc:modified:docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
+      "firstSeenAt": "2026-12-16T20:20:04.455Z",
+      "englishSummary": {
+        "category": "Feature update",
+        "headline": "MSAL guidance for native authentication V2 migration is updated",
+        "summary": "The iOS and macOS guidance now recommends the latest stable MSAL release that supports V2 interfaces instead of specifying version 2.18.1 as the minimum. It also adds a link to Swift iOS examples.",
+        "adminImpact": "When planning migration, verify that the selected MSAL release supports the V2 interfaces and review the updated iOS guidance.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity-platform/how-to-native-authentication-configure-app.md",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "changes": 2,
+      "patch": "diff --git a/docs/identity-platform/how-to-native-authentication-configure-app.md b/docs/identity-platform/how-to-native-authentication-configure-app.md\nindex fdd1f4850b5..aadc5b0f0f3 100644\n--- a/docs/identity-platform/how-to-native-authentication-configure-app.md\n+++ b/docs/identity-platform/how-to-native-authentication-configure-app.md\n@@ -119,7 +119,7 @@ Inline method registration has a separate contract from profile attribute collec\n \n ## Verify the configuration\n \n-Use the request and response contracts in the [API reference](reference-native-authentication.md) for a direct integration, or run the [SDK quickstart](quickstart-native-authentication.md) with the React Next.js sample. Validate the selected integration with your application and user flow.\n+Use the [API reference](reference-native-authentication.md) for a direct integration, run the [React Next.js quickstart](quickstart-native-authentication.md), or [integrate MSAL into an iOS app](how-to-native-authentication-ios.md). Validate the selected integration with your application and user flow.\n \n 1. Start authorization. An unauthenticated request normally returns `401 InsufficientAuthorization` with a continuation token and enabled journey links.\n 1. Confirm that the intended journey link is present. If it isn't, check the app's user-flow association and policy configuration instead of constructing a missing URL.\n",
+      "baseCommitSha": "e5be42b5b117195547e535b41667a406dae08031",
+      "commitSha": "2be8b44d23999f5caad51aa209f339b7ebc37bcc",
+      "commitMessage": "External ID: Document embedded native authentication V2 on iOS (#15285)",
+      "commitAuthor": "Sergei Demchenko",
+      "commitDate": "2026-12-16 11:17:07 -0700",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/how-to-native-authentication-configure-app.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-native-authentication-configure-app",
+      "eventId": "entra-docs:2be8b44d23999f5caad51aa209f339b7ebc37bcc:modified:docs/identity-platform/how-to-native-authentication-configure-app.md",
+      "firstSeenAt": "2026-12-16T20:20:04.464Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Native authentication guidance now includes iOS integration",
+        "summary": "The configuration guidance now links to iOS app integration alongside the API reference and React Next.js quickstart, and advises validating the selected approach with the application and user flow.",
+        "adminImpact": "Administrators developing iOS apps can use the new integration guidance; no required action is stated.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-governance/entitlement-management-access-package-resources.md",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "changes": 4,
+      "patch": "diff --git a/docs/id-governance/entitlement-management-access-package-resources.md b/docs/id-governance/entitlement-management-access-package-resources.md\nindex 62c76b731d2..aaf04fb79c1 100644\n--- a/docs/id-governance/entitlement-management-access-package-resources.md\n+++ b/docs/id-governance/entitlement-management-access-package-resources.md\n@@ -85,7 +85,7 @@ If you want the identity who had a resource role membership to also be assigned\n \n     ![Access package - Add resource roles](./media/entitlement-management-access-package-resources/resource-roles-add.png)\n \n-1. Depending on whether you want to add a [membership of a group or team](#add-a-group-or-team-resource-role), [access to an application](#add-an-application-resource-role), [SharePoint site](#add-a-sharepoint-site-resource-role), [Microsoft Entra role (Preview)](#add-a-microsoft-entra-role-assignment), [API permission](#add-an-api-permission), or [SAP IAG access right (Preview)](#add-a-sap-iag-access-right-preview), perform the steps in one of the following resource role sections.\n+1. Depending on whether you want to add a [membership of a group or team](#add-a-group-or-team-resource-role), [access to an application](#add-an-application-resource-role), [SharePoint site](#add-a-sharepoint-site-resource-role), [Microsoft Entra role (Preview)](#add-a-microsoft-entra-role-assignment), [API permission](#add-an-api-permission), or [SAP IAG access right](#add-a-sap-iag-access-right), perform the steps in one of the following resource role sections.\n \n ## Add a group or team resource role\n \n@@ -251,7 +251,7 @@ For API permissions, resource ownership validation occurs both during onboarding\n > [!NOTE]\n > Because of the autonomous nature of agents and the potential risks they pose, certain high-risk Microsoft Graph API permissions are explicitly blocked for agents to prevent misuse or unintended access to sensitive data. The permissions listed in [Microsoft Graph permissions blocked for agents](/graph/api/resources/agentid-platform-overview?view=graph-rest-beta&preserve-view=true#microsoft-graph-permissions-blocked-for-agents) can't be assigned to agent identities.\n \n-## Add a SAP IAG access right (Preview)\n+## Add a SAP IAG access right\n \n Once you have [integrated with SAP IAG](entitlement-management-sap-integration.md) and added SAP IAG as a resource to a catalog, then you can select the SAP IAG access rights to include in an access package.\n \n",
+      "baseCommitSha": "846677d6b6c44c7a1a27cb954a43e98a7af403f5",
+      "commitSha": "b0d7bc83cc50268f3f7ec34c21f78984a802aab4",
+      "commitMessage": "Remove preview labels from SAP navigation and cross-references (#15322)",
+      "commitAuthor": "Sri",
+      "commitDate": "2026-12-16 08:30:42 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-governance/entitlement-management-access-package-resources.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-governance/entitlement-management-access-package-resources",
+      "eventId": "entra-docs:b0d7bc83cc50268f3f7ec34c21f78984a802aab4:modified:docs/id-governance/entitlement-management-access-package-resources.md",
+      "firstSeenAt": "2026-12-16T20:20:04.489Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Preview label removed from SAP IAG access-right documentation",
+        "summary": "The section heading now reads “Add a SAP IAG access right” without the “(Preview)” label.",
+        "adminImpact": "No administrator action is indicated.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-governance/entitlement-management-overview.md",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "changes": 2,
+      "patch": "diff --git a/docs/id-governance/entitlement-management-overview.md b/docs/id-governance/entitlement-management-overview.md\nindex 5e23dd5fcce..d3c77f36059 100644\n--- a/docs/id-governance/entitlement-management-overview.md\n+++ b/docs/id-governance/entitlement-management-overview.md\n@@ -63,7 +63,7 @@ Entitlement management introduces the concept of an *access package*. An access\n - Assignment to Microsoft Entra enterprise applications, including SaaS applications and custom-integrated applications that support federation/single sign-on and/or provisioning\n - Membership of SharePoint Online sites\n - API permissions, for agents with agent IDs or service principals, as part of Microsoft Entra Agent ID\n-- SAP IAG business roles and other access rights, in preview\n+- SAP IAG business roles and other access rights\n - [Snowflake account, database, and application roles](entitlement-management-snowflake-configure.md), in preview\n \n You can also control access to other resources that rely upon Microsoft Entra security groups or Microsoft 365 Groups. For example:\n",
+      "baseCommitSha": "846677d6b6c44c7a1a27cb954a43e98a7af403f5",
+      "commitSha": "b0d7bc83cc50268f3f7ec34c21f78984a802aab4",
+      "commitMessage": "Remove preview labels from SAP navigation and cross-references (#15322)",
+      "commitAuthor": "Sri",
+      "commitDate": "2026-12-16 08:30:42 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-governance/entitlement-management-overview.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-governance/entitlement-management-overview",
+      "eventId": "entra-docs:b0d7bc83cc50268f3f7ec34c21f78984a802aab4:modified:docs/id-governance/entitlement-management-overview.md",
+      "firstSeenAt": "2026-12-16T20:20:04.496Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "SAP IAG access rights no longer labeled as preview",
+        "summary": "The entitlement management overview no longer describes SAP IAG business roles and other access rights as being in preview.",
+        "adminImpact": "No administrator action is required based on this documentation change.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-governance/scenarios/migrate-from-sap-idm.md",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "changes": 2,
+      "patch": "diff --git a/docs/id-governance/scenarios/migrate-from-sap-idm.md b/docs/id-governance/scenarios/migrate-from-sap-idm.md\nindex 3c5517eb2bd..c478f680e49 100644\n--- a/docs/id-governance/scenarios/migrate-from-sap-idm.md\n+++ b/docs/id-governance/scenarios/migrate-from-sap-idm.md\n@@ -224,7 +224,7 @@ Microsoft Entra includes multiple access lifecycle management technologies to en\n \n   ![Entitlement management overview diagram](~/id-governance/media/entitlement-management-overview/elm-overview.png)\n \n-* **Access management through Entitlement management integrated with SAP IAG**. In addition to assigning users to roles via group memberships provisioned through SAP Cloud Identity Services, you can also integrate Microsoft Entra entitlement management with SAP Cloud Identity Access Governance (IAG). This integration enables you to add SAP IAG business roles as resources in entitlement management catalogs, so you can grant users access to SAP applications through Microsoft Entra access packages. You can then automate role assignments in SAP IAG and downstream SAP applications, based on approvals in Microsoft Entra. For more information, see [Microsoft Entra SAP IAG integration (Preview)](~/id-governance/entitlement-management-sap-integration.md).\n+* **Access management through Entitlement management integrated with SAP IAG**. In addition to assigning users to roles via group memberships provisioned through SAP Cloud Identity Services, you can also integrate Microsoft Entra entitlement management with SAP Cloud Identity Access Governance (IAG). This integration enables you to add SAP IAG business roles as resources in entitlement management catalogs, so you can grant users access to SAP applications through Microsoft Entra access packages. You can then automate role assignments in SAP IAG and downstream SAP applications, based on approvals in Microsoft Entra. For more information, see [Microsoft Entra SAP IAG integration](~/id-governance/entitlement-management-sap-integration.md).\n \n * **Access management through Entitlement management and an external GRC product.** With Microsoft Entra integrations to [Pathlock](https://pathlock.com/applications/microsoft-entra-id-governance/) and to other partner products, customers can take advantage of additional risk and fine-grained separation-of-duties checks enforced in those products, with access packages in Microsoft Entra ID Governance.\n \n",
+      "baseCommitSha": "846677d6b6c44c7a1a27cb954a43e98a7af403f5",
+      "commitSha": "b0d7bc83cc50268f3f7ec34c21f78984a802aab4",
+      "commitMessage": "Remove preview labels from SAP navigation and cross-references (#15322)",
+      "commitAuthor": "Sri",
+      "commitDate": "2026-12-16 08:30:42 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-governance/scenarios/migrate-from-sap-idm.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-governance/scenarios/migrate-from-sap-idm",
+      "eventId": "entra-docs:b0d7bc83cc50268f3f7ec34c21f78984a802aab4:modified:docs/id-governance/scenarios/migrate-from-sap-idm.md",
+      "firstSeenAt": "2026-12-16T20:20:04.504Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "SAP IAG migration guidance removes preview labeling",
+        "summary": "The SAP IAG entitlement management reference was updated to remove preview labeling from the documentation.",
+        "adminImpact": "Administrators will see revised status wording when reviewing SAP IAG migration guidance; no configuration change is required.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-governance/entitlement-management-sap-ac-integration.md",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 3,
+      "changes": 6,
+      "patch": "diff --git a/docs/id-governance/entitlement-management-sap-ac-integration.md b/docs/id-governance/entitlement-management-sap-ac-integration.md\nindex 378ad914f39..ad08e5788b7 100644\n--- a/docs/id-governance/entitlement-management-sap-ac-integration.md\n+++ b/docs/id-governance/entitlement-management-sap-ac-integration.md\n@@ -1,5 +1,5 @@\n ---\n-title: Microsoft Entra SAP Access Control integration (Preview)\n+title: Microsoft Entra SAP Access Control integration\n description: Learn how to integrate SAP Access Control (SAP AC/GRC) with Microsoft Entra ID Governance so users can request SAP business roles through entitlement management access packages.\n author: sponnada\n ms.author: sriponnada\n@@ -9,7 +9,7 @@ ms.topic: how-to\n ms.date: 09/08/2026\n ---\n \n-# Microsoft Entra SAP Access Control integration (Preview)\n+# Microsoft Entra SAP Access Control integration\n \n Microsoft Entra ID Governance integrates with SAP Access Control (SAP AC), part of the SAP Governance, Risk and Compliance solution (SAP GRC), so you can govern SAP access from Microsoft Entra. With this integration, you add SAP business roles as resources in entitlement management catalogs and let users request them through Microsoft Entra access packages, while SAP AC continues to run its own approval, risk analysis, and provisioning workflows.\n \n@@ -277,4 +277,4 @@ Catalog administrators can now add SAP AC business roles to entitlement manageme\n \n - [Create an access package in entitlement management](entitlement-management-access-package-create.md)\n - [Request access to an access package](entitlement-management-request-access.md)\n-- [Microsoft Entra SAP IAG integration (Preview)](entitlement-management-sap-integration.md)\n+- [Microsoft Entra SAP IAG integration](entitlement-management-sap-integration.md)\n",
+      "baseCommitSha": "df29c581acf7b9055241cce446ea96f5831f1cbb",
+      "commitSha": "78e1deb4051a7d6e4689de21fb3c5ecb784a6c14",
+      "commitMessage": "Remove preview labels from SAP AC title and SAP IAG links",
+      "commitAuthor": "Sri Ponnada",
+      "commitDate": "2026-12-16 06:10:13 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-governance/entitlement-management-sap-ac-integration.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-governance/entitlement-management-sap-ac-integration",
+      "eventId": "entra-docs:78e1deb4051a7d6e4689de21fb3c5ecb784a6c14:modified:docs/id-governance/entitlement-management-sap-ac-integration.md",
+      "firstSeenAt": "2026-12-16T20:20:04.518Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Preview labels removed from SAP integration documentation",
+        "summary": "The SAP Access Control integration page title and heading, plus the SAP IAG integration link, no longer include “(Preview).”",
+        "adminImpact": "No administrator action is indicated; the documentation now uses updated labels.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-governance/sap.md",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "changes": 2,
+      "patch": "diff --git a/docs/id-governance/sap.md b/docs/id-governance/sap.md\nindex 12023bf16fa..e869ba8b9bc 100644\n--- a/docs/id-governance/sap.md\n+++ b/docs/id-governance/sap.md\n@@ -101,7 +101,7 @@ You can also use Microsoft Entra ID to provision workers into Active Directory,\n \n In addition to assigning users to roles via group memberships provisioned through SAP Cloud Identity Services, you can also integrate Microsoft Entra entitlement management with SAP Cloud Identity Access Governance (IAG). This integration enables you to add SAP IAG business roles as resources in entitlement management catalogs, so you can grant users access to SAP applications through Microsoft Entra access packages. You can then automate role assignments in SAP IAG and downstream SAP applications, based on approvals in Microsoft Entra.\n \n-For more information, see [Microsoft Entra SAP IAG integration (Preview)](entitlement-management-sap-integration.md).\n+For more information, see [Microsoft Entra SAP IAG integration](entitlement-management-sap-integration.md).\n \n \n ## Trigger custom workflows\n",
+      "baseCommitSha": "df29c581acf7b9055241cce446ea96f5831f1cbb",
+      "commitSha": "78e1deb4051a7d6e4689de21fb3c5ecb784a6c14",
+      "commitMessage": "Remove preview labels from SAP AC title and SAP IAG links",
+      "commitAuthor": "Sri Ponnada",
+      "commitDate": "2026-12-16 06:10:13 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-governance/sap.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-governance/sap",
+      "eventId": "entra-docs:78e1deb4051a7d6e4689de21fb3c5ecb784a6c14:modified:docs/id-governance/sap.md",
+      "firstSeenAt": "2026-12-16T20:20:04.526Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Updated SAP IAG integration link wording",
+        "summary": "The SAP documentation link now refers to “Microsoft Entra SAP IAG integration” without the “Preview” label.",
+        "adminImpact": "No administrator action is specified.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-governance/tenant-governance/resource-policy-concepts.md",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 4,
+      "changes": 8,
+      "patch": "diff --git a/docs/id-governance/tenant-governance/resource-policy-concepts.md b/docs/id-governance/tenant-governance/resource-policy-concepts.md\nindex 5085b2717c9..8bc84473f47 100644\n--- a/docs/id-governance/tenant-governance/resource-policy-concepts.md\n+++ b/docs/id-governance/tenant-governance/resource-policy-concepts.md\n@@ -82,10 +82,10 @@ Microsoft Entra roles and Microsoft Graph API permissions serve different purpos\n \n | Role | Intended tasks |\n | --- | --- |\n-| Resource Policy Administrator | Manage definitions and assignments, and evaluate policies. |\n-| Resource Policy Reader | Read definitions and assignments, and inspect policy behavior. |\n-| Resource Policy Evaluator | Evaluate policy logic without policy management permissions. |\n-| Reports Reader | Read [evaluation audit events](resource-policy-logs.md). |\n+| [Resource Policy Administrator](~/identity/role-based-access-control/permissions-reference.md#resource-policy-administrator) | Manage definitions and assignments, and evaluate policies. |\n+| [Resource Policy Reader](~/identity/role-based-access-control/permissions-reference.md#resource-policy-reader) | Read definitions and assignments, and inspect policy behavior. |\n+| [Resource Policy Evaluator](~/identity/role-based-access-control/permissions-reference.md#resource-policy-evaluator) | Evaluate policy logic without policy management permissions. |\n+| [Reports Reader](~/identity/role-based-access-control/permissions-reference.md#reports-reader) | Read [evaluation audit events](resource-policy-logs.md). |\n \n The following Microsoft Graph API permissions cover resource policy tasks and are available as delegated and application permissions:\n \n",
+      "baseCommitSha": "6a962adfdd3209319147e0548452ad55e77acef7",
+      "commitSha": "56624a198c65eec6d58c6803759105ab0584207a",
+      "commitMessage": "Clarify resource policy read considerations",
+      "commitAuthor": "Dan Kershaw",
+      "commitDate": "2026-12-15 21:59:15 +0000",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-governance/tenant-governance/resource-policy-concepts.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-governance/tenant-governance/resource-policy-concepts",
+      "eventId": "entra-docs:56624a198c65eec6d58c6803759105ab0584207a:modified:docs/id-governance/tenant-governance/resource-policy-concepts.md",
+      "firstSeenAt": "2026-12-16T20:20:04.568Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Resource policy roles now link to permission details",
+        "summary": "The resource policy concepts page now links each listed role to its corresponding permissions reference entry.",
+        "adminImpact": "Administrators can use the links to review role permissions and responsibilities more easily.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-governance/tenant-governance/resource-policy-rego.md",
+      "status": "modified",
+      "additions": 9,
+      "deletions": 3,
+      "changes": 12,
+      "patch": "diff --git a/docs/id-governance/tenant-governance/resource-policy-rego.md b/docs/id-governance/tenant-governance/resource-policy-rego.md\nindex 2bd1ccb116f..d0e305cde77 100644\n--- a/docs/id-governance/tenant-governance/resource-policy-rego.md\n+++ b/docs/id-governance/tenant-governance/resource-policy-rego.md\n@@ -2,7 +2,7 @@\n title: Author Microsoft Entra resource policies with Rego (preview)\n description: Learn the Rego structure, normalized request input, applicability rules, parameters, and Microsoft Graph read functions used by resource policies.\n ms.topic: concept-article\n-ms.date: 11/11/2026\n+ms.date: 12/15/2026\n ai-usage: ai-generated\n # Customer intent: As a policy author, I want to understand the resource policy Rego contract so that I can create and test custom policies.\n ---\n@@ -120,7 +120,8 @@ The `deny` rule can return a Boolean or an object with a Boolean `result` and a\n \n The rule doesn't determine whether the request is blocked. The assignment's `enforcementMode` controls that behavior. See [How resource policy evaluation works](resource-policy-evaluation.md).\n \n-Write reasons that explain how to correct the request. Don't include sensitive resource data or credentials in reason text.\n+> [!NOTE]\n+> Write reasons that explain how to correct the request. Don't include sensitive resource data or credentials in reason text: it's returned to users when a policy blocks a request and included in the policy details of evaluation log events, subject to logging limits.\n \n ## Normalized request input\n \n@@ -203,7 +204,12 @@ deny := false if {\n \n Use this pattern only when normalized input contains the required resource key. The example reports noncompliance if the read fails, required data is missing, or the name check fails. The assignment's enforcement mode determines whether that result blocks the request.\n \n-Additional reads increase latency and consume Microsoft Graph request capacity. Request only the properties you need, prefer a specific resource to a collection, and don't rely on paging. Keep calls within the [additional-read limits](resource-policy-service-limits.md#additional-read-limits).\n+**Additional read considerations**\n+\n+- Live reads of entities or entity collections require `$select` with explicit properties when the entity type has selectable properties. Wildcards aren't supported. Direct property and `/$ref` requests don't require a root `$select`. Expanded entities also require explicit selections, except for count-only expansions. Simulated fetch responses don't enforce these requirements.\n+- Additional reads increase latency and consume Microsoft Graph request capacity. Request only the properties you need, prefer a specific resource to a collection, and don't rely on paging. Keep calls within the [additional-read limits](resource-policy-service-limits.md#additional-read-limits).\n+- The [privileged-read application](resource-policy-privileged-read-app.md) can access data that the request caller can't. A policy can expose that data in its results, such as denial reasons. Grant the application only the read permissions your policies need, and don't include sensitive data in reasons.\n+- To use [evaluatePolicy](/graph/api/resourcepolicyroot-evaluatepolicy?view=graph-rest-beta&preserve-view=true) with live `fetchAsPolicy()` reads, the calling app needs `ResourcePolicyDefinition.ReadWrite.All` in addition to `ResourcePolicyEvaluation.Read.All`. For delegated access, the signed-in user also needs the [Resource Policy Administrator](~/identity/role-based-access-control/permissions-reference.md#resource-policy-administrator) or [Global Administrator](~/identity/role-based-access-control/permissions-reference.md#global-administrator) role. The additional permission and roles aren't required for simulated fetch responses.\n \n ## Test before assignment\n \n",
+      "baseCommitSha": "6a962adfdd3209319147e0548452ad55e77acef7",
+      "commitSha": "56624a198c65eec6d58c6803759105ab0584207a",
+      "commitMessage": "Clarify resource policy read considerations",
+      "commitAuthor": "Dan Kershaw",
+      "commitDate": "2026-12-15 21:59:15 +0000",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-governance/tenant-governance/resource-policy-rego.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-governance/tenant-governance/resource-policy-rego",
+      "eventId": "entra-docs:56624a198c65eec6d58c6803759105ab0584207a:modified:docs/id-governance/tenant-governance/resource-policy-rego.md",
+      "firstSeenAt": "2026-12-16T20:20:04.576Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Resource policy guidance adds read and data-exposure considerations",
+        "summary": "The documentation now explains `$select` requirements for live reads, privileged-read application access, limits on sensitive data in reasons, and the additional permission needed for `evaluatePolicy` with live `fetchAsPolicy()` reads.",
+        "adminImpact": "Review policy reasons and read configurations to avoid exposing sensitive data and to ensure applications have the permissions required for these scenarios.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
     }
   ],
   "deletedFiles": [],
   "messageCenterItems": [],
   "summary": {
-    "totalCommits": 6,
-    "totalFiles": 10,
+    "totalCommits": 10,
+    "totalFiles": 21,
     "authors": [
       "Ahmed Mohamed",
+      "Dan Kershaw",
       "Grace Nagy",
+      "Sergei Demchenko",
+      "Sri",
+      "Sri Ponnada",
       "Teresa Yao",
       "jconley76"
     ]
   },
   "englishSummary": {
-    "overview": "Today's report includes 1 new, 9 updated, and 0 removed Microsoft Entra documentation files across 4 documentation areas.",
+    "overview": "Today's report includes 2 new, 19 updated, and 0 removed Microsoft Entra documentation files across 4 documentation areas.",
     "groups": [
       {
         "category": "New feature",
@@ -289,12 +579,31 @@
         ]
       },
       {
+        "category": "Generally available",
+        "title": "identity-platform",
+        "summary": "A new guide explains how to use Swift and MSAL to implement sign-in, account creation, password reset, and flow callbacks in an iOS app. MSAL Browser 5.27.0 and later supports the POCD parameter, allowing Microsoft Entra to omit the enforcing COOP header for individual authentication requests. The documentation now links to an iOS guide with Swift examples and specifically documents using embedded native authentication V2 in an iOS app. The iOS and macOS guidance now recommends the latest stable MSAL release that supports V2 interfaces instead of specifying version 2.18.1 as the minimum. It also adds a link to Swift iOS examples. The configuration guidance now links to iOS app integration al",
+        "sourceFiles": [
+          "docs/identity-platform/how-to-native-authentication-ios.md",
+          "docs/identity-platform/how-to-prepare-app-coop-enforcement.md",
+          "docs/identity-platform/concept-native-authentication.md",
+          "docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
+          "docs/identity-platform/how-to-native-authentication-configure-app.md"
+        ]
+      },
+      {
         "category": "Doc update",
         "title": "id-governance",
-        "summary": "The service limits documentation now lists 500,000 delegated role assignments per tenant and 1,000 per principal. Microsoft 365 group hidden membership settings do not hide related access package records. Applications with the `EntitlementManagement.Read.All` permission can read access package resource roles and assignments, including assignee details.",
+        "summary": "The service limits documentation now lists 500,000 delegated role assignments per tenant and 1,000 per principal. Microsoft 365 group hidden membership settings do not hide related access package records. Applications with the `EntitlementManagement.Read.All` permission can read access package resource roles and assignments, including assignee details. The section heading now reads “Add a SAP IAG access right” without the “(Preview)” label. The entitlement management overview no longer describes SAP IAG business roles and other access rights as being in preview. The SAP IAG entitlement management reference was updated to remove preview labeling from the documentation. The SAP Access Control ",
         "sourceFiles": [
           "docs/id-governance/governance-service-limits.md",
-          "docs/id-governance/entitlement-management-access-package-resources.md"
+          "docs/id-governance/entitlement-management-access-package-resources.md",
+          "docs/id-governance/entitlement-management-access-package-resources.md",
+          "docs/id-governance/entitlement-management-overview.md",
+          "docs/id-governance/scenarios/migrate-from-sap-idm.md",
+          "docs/id-governance/entitlement-management-sap-ac-integration.md",
+          "docs/id-governance/sap.md",
+          "docs/id-governance/tenant-governance/resource-policy-concepts.md",
+          "docs/id-governance/tenant-governance/resource-policy-rego.md"
         ]
       },
       {
@@ -307,14 +616,6 @@
           "docs/global-secure-access/how-to-configure-mcp-firewall.md",
           "docs/global-secure-access/how-to-configure-web-content-filtering.md"
         ]
-      },
-      {
-        "category": "New feature",
-        "title": "identity-platform",
-        "summary": "MSAL Browser 5.27.0 and later supports the POCD parameter, allowing Microsoft Entra to omit the enforcing COOP header for individual authentication requests.",
-        "sourceFiles": [
-          "docs/identity-platform/how-to-prepare-app-coop-enforcement.md"
-        ]
       }
     ],
     "highlights": [
@@ -324,19 +625,19 @@
         "detail": "New documentation explains how to target agent-mediated access in user policies, including risk-based protections, prerequisites, local Windows WAM support, and unsupported authentication paths. The documentation now covers assistive agents, distinguishes delegated access from the OAuth OBO flow, and explains that Conditional Access evaluates the human user as the token subject. It also documents preview protections and their supported authentication-path requirements. The article now distinguishes policies targeting agent identities or agent user accounts from assistive agents acting for human users, and links to separate guidance for the latter. It also clarifies the applicable assignment "
       },
       {
+        "category": "Generally available",
+        "headline": "identity-platform",
+        "detail": "A new guide explains how to use Swift and MSAL to implement sign-in, account creation, password reset, and flow callbacks in an iOS app. MSAL Browser 5.27.0 and later supports the POCD parameter, allowing Microsoft Entra to omit the enforcing COOP header for individual authentication requests. The documentation now links to an iOS guide with Swift examples and specifically documents using embedded native authentication V2 in an iOS app. The iOS and macOS guidance now recommends the latest stable MSAL release that supports V2 interfaces instead of specifying version 2.18.1 as the minimum. It also adds a link to Swift iOS examples. The configuration guidance now links to iOS app integration al"
+      },
+      {
         "category": "Doc update",
         "headline": "id-governance",
-        "detail": "The service limits documentation now lists 500,000 delegated role assignments per tenant and 1,000 per principal. Microsoft 365 group hidden membership settings do not hide related access package records. Applications with the `EntitlementManagement.Read.All` permission can read access package resource roles and assignments, including assignee details."
+        "detail": "The service limits documentation now lists 500,000 delegated role assignments per tenant and 1,000 per principal. Microsoft 365 group hidden membership settings do not hide related access package records. Applications with the `EntitlementManagement.Read.All` permission can read access package resource roles and assignments, including assignee details. The section heading now reads “Add a SAP IAG access right” without the “(Preview)” label. The entitlement management overview no longer describes SAP IAG business roles and other access rights as being in preview. The SAP IAG entitlement management reference was updated to remove preview labeling from the documentation. The SAP Access Control "
       },
       {
         "category": "Feature update",
         "headline": "global-secure-access",
         "detail": "The documentation replaces the Agentic Acquire policy workflow with the Internet Access profile’s **Agents** source matching condition. It also updates client guidance: Windows 2.35.136 or later is recommended, and macOS requires 1.1.26030604 or later. Documentation now explains how to select supported local agent types (preview) as rule sources, with an example for blocking an agent type from a website. The documentation now describes optional agent type conditions for MCP policies. Rules apply only when both the selected agent type and MCP matching conditions match; supported Windows agent types are listed in the linked support matrix. The guide now explains how to target a specific local "
-      },
-      {
-        "category": "New feature",
-        "headline": "identity-platform",
-        "detail": "MSAL Browser 5.27.0 and later supports the POCD parameter, allowing Microsoft Entra to omit the enforcing COOP header for individual authentication requests."
       }
     ],
     "generatedBy": "fallback"
