@@ -105,20 +105,178 @@
         "generatedBy": "openai",
         "model": "gpt-5.6-luna"
       }
+    },
+    {
+      "filename": "docs/global-secure-access/how-to-manage-internet-access-profile.md",
+      "status": "modified",
+      "additions": 22,
+      "deletions": 10,
+      "changes": 32,
+      "patch": "diff --git a/docs/global-secure-access/how-to-manage-internet-access-profile.md b/docs/global-secure-access/how-to-manage-internet-access-profile.md\nindex 2038a1cdace..1e4f9be5a37 100644\n--- a/docs/global-secure-access/how-to-manage-internet-access-profile.md\n+++ b/docs/global-secure-access/how-to-manage-internet-access-profile.md\n@@ -2,7 +2,7 @@\n title: How to manage the Internet Access profile\n description: Learn how to manage the Internet Access traffic forwarding profile for Microsoft Entra Internet Access.\n ms.topic: how-to\n-ms.date: 10/27/2026\n+ms.date: 12/15/2026\n ms.subservice: entra-internet-access \n ms.reviewer: katabish\n ai-usage: ai-assisted\n@@ -13,7 +13,7 @@ ai-usage: ai-assisted\n \n ## Overview\n \n-The Internet Access traffic forwarding profile routes internet traffic through the Global Secure Access client and remote networks. Enabling this traffic forwarding profile allows users to connect to the internet in a controlled and secure way. You can configure which traffic to include or exclude from Global Secure Access based on IP addresses, IP address ranges, IP subnets, and Fully Qualified Domain Names (FQDNs). You can also deploy Global Secure Access side by side with another Secure Web Gateway (SWG) vendor by using the **Custom Acquire** policy to selectively acquire specific traffic, or the **Agentic Acquire** policy to acquire traffic from local AI agents (such as GitHub Copilot CLI or Claude CLI), while using other vendors for rest of the internet.\n+The Internet Access traffic forwarding profile routes internet traffic through the Global Secure Access client and remote networks. Enabling this traffic forwarding profile allows users to connect to the internet in a controlled and secure way. You can configure which traffic to include or exclude from Global Secure Access based on IP addresses, IP address ranges, IP subnets, and Fully Qualified Domain Names (FQDNs). You can also deploy Global Secure Access side by side with another Secure Web Gateway (SWG) vendor by using the **Custom Acquire** policy to selectively acquire specific traffic, or by setting the profile's **Source matching conditions** to **Agents** to acquire traffic from local AI agents only, while using other vendors for the rest of the internet.\n \n ## Prerequisites\n \n@@ -24,7 +24,7 @@ To enable the Internet Access forwarding profile for your tenant, you must have:\n \n ## Internet Access traffic forwarding profile policies\n \n-View the policies that relate to the Internet Access traffic forwarding profile. There are six policies in total. To view them:\n+View the policies that relate to the Internet Access traffic forwarding profile. To view them:\n 1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) as a [Global Secure Access Administrator](/azure/active-directory/roles/permissions-reference#global-secure-access-administrator).\n 1. Browse to **Global Secure Access** > **Connect** > **Traffic forwarding**.\n 1. Select the **View** link in the Internet Access policies section.\n@@ -35,7 +35,8 @@ The Internet Access policies include:\n - **Microsoft Traffic Bypass** Contains predefined Microsoft endpoints that are explicitly excluded from the Internet traffic profile and are instead acquired using Microsoft traffic profile. You can't change rules in this policy.\n - **Custom Acquire** Contains user-defined traffic/endpoints that are explicitly *acquired* by the Internet traffic profile. Unlike the **Default Acquire** policy, which is limited to ports 80 and 443 over TCP, Custom Acquire lets you selectively acquire traffic for specific IP addresses, IP address ranges, IP subnets, and Fully Qualified Domain Names (FQDNs) on any ports and protocol (TCP or UDP) you specify. This lets you deploy Global Secure Access side by side with another Secure Web Gateway (SWG) vendor: Global Secure Access acquires the traffic you specify (for example, `chat.com`), while the other vendor covers the rest of your internet traffic.\n - **Default Acquire** Contains predefined traffic that gets acquired by the Internet traffic profile. This includes internet traffic on ports 80, 443 over TCP. The policy takes lowest precedence after all bypass and custom acquire rules are evaluated. You can't change rules in this policy.\n-- **Agentic Acquire** A special policy that signals the Global Secure Access client to acquire all web traffic that originates from local AI agents running on the device, such as GitHub Copilot CLI, Claude CLI, and similar local agents. Enable it to deploy Global Secure Access for agentic (AI agent) protection side by side with another SWG vendor that covers user traffic. You can't change rules in this policy.\n+\n+To acquire traffic from local AI agents only, configure **Source matching conditions** on the profile's **Basics** page. For more information, see [How to enable agentic acquire policy](#how-to-enable-agentic-acquire-policy).\n \n ## Apply security policies to acquired traffic\n \n@@ -107,14 +108,25 @@ The `0.0.0.0/0` destination covers IPv4, not IPv6. You can restrict the port ran\n Acquisition wildcard syntax doesn't define firewall-rule FQDN matching behavior. For firewall configuration and the specific-port acquisition example, see [Configure cloud firewall for Global Secure Access clients](how-to-configure-cloud-firewall-clients.md).\n \n ## How to enable agentic acquire policy\n-1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) as a [Global Secure Access Administrator](/en-us/azure/active-directory/roles/permissions-reference#global-secure-access-administrator).\n-2. Browse to **Global Secure Access** > **Connect** > **Traffic forwarding**.\n-3. In the Internet Access traffic forwarding profile area, in the **Internet Access policies** section, select the **View** link.\n-4. For first time setup, click the **Create Agentic Acquire** button to create the policy. If policy is already created, use the toggle to enable it. Click **OK** when prompted.\n-5. Disable the **Custom Acquire** and **Default Acquire** policy using the toggles next to them. Click **OK** when prompted.\n+\n+Use the Internet Access profile's source matching conditions to forward traffic from local AI agents, such as GitHub Copilot CLI or Claude Code, to Global Secure Access while another SWG vendor handles user traffic.\n+\n+For the current list of supported local agent types by operating system, see the [Microsoft Defender for Endpoint AI agent support matrix](/defender-endpoint/ai-agent-support-matrix#ai-agent-discovery-support).\n+\n+1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) as a [Global Secure Access Administrator](reference-role-based-permissions.md#global-secure-access-administrator).\n+1. Browse to **Global Secure Access** > **Connect** > **Traffic forwarding**.\n+1. Select the **Internet traffic forwarding profile**.\n+1. On the **Basics** page, set **Status** to **Enable**.\n+1. Under **Source matching conditions**, select **Agents** (**Match traffic from local agents only**).\n+\n+    :::image type=\"content\" source=\"media/how-to-manage-internet-access-profile/source-matching-conditions.png\" alt-text=\"Screenshot of the Internet traffic forwarding profile Basics page showing the Any and Agents source matching options.\" lightbox=\"media/how-to-manage-internet-access-profile/source-matching-conditions.png\":::\n+\n+1. Select **Save**.\n+\n+The **Agents** option limits acquisition to traffic from local agents. The **Any** option (**Match traffic from all sources**) doesn't restrict acquisition by source. Acquisition rules still determine which destinations, ports, and protocols the profile acquires.\n \n > [!NOTE]\n-> Agentic Acquire is only supported on Windows and Mac platforms. Minimum required client version for Windows is **2.31.125** and for Mac is **1.1.26030604**.\n+> Agentic acquire is supported only on Windows and macOS. For Windows, use the recommended Global Secure Access client version **2.35.136** or later. The minimum required client version for macOS is **1.1.26030604**.\n \n ## User and group assignments\n You can scope the Internet Access profile to specific users and groups.\n",
+      "baseCommitSha": "5f007b8077472abe9d90e2fb8757d702c0617fdb",
+      "commitSha": "df29c581acf7b9055241cce446ea96f5831f1cbb",
+      "commitMessage": "Update agentic acquire configuration for source matching conditions (#15317)",
+      "commitAuthor": "Teresa Yao",
+      "commitDate": "2026-12-16 02:23:29 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/global-secure-access/how-to-manage-internet-access-profile.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/global-secure-access/how-to-manage-internet-access-profile",
+      "eventId": "entra-docs:df29c581acf7b9055241cce446ea96f5831f1cbb:modified:docs/global-secure-access/how-to-manage-internet-access-profile.md",
+      "firstSeenAt": "2026-12-16T14:20:42.828Z",
+      "englishSummary": {
+        "category": "Feature update",
+        "headline": "Agentic acquire setup now uses source matching conditions",
+        "summary": "The documentation replaces the Agentic Acquire policy workflow with the Internet Access profile’s **Agents** source matching condition. It also updates client guidance: Windows 2.35.136 or later is recommended, and macOS requires 1.1.26030604 or later.",
+        "adminImpact": "Administrators configuring local AI-agent traffic should select **Agents** on the profile’s Basics page, save the profile, and verify client versions.",
+        "actionRequired": true,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/global-secure-access/concept-web-filtering.md",
+      "status": "modified",
+      "additions": 10,
+      "deletions": 2,
+      "changes": 12,
+      "patch": "diff --git a/docs/global-secure-access/concept-web-filtering.md b/docs/global-secure-access/concept-web-filtering.md\nindex 61688ea7557..1045f7b2ab7 100644\n--- a/docs/global-secure-access/concept-web-filtering.md\n+++ b/docs/global-secure-access/concept-web-filtering.md\n@@ -2,7 +2,7 @@\n title: Web filtering in Global Secure Access (V2)\n description: \"Learn how the V2 web filtering object model works in Microsoft Entra Internet Access, including policies, rules, evaluation across security profiles, destination matching, and V1 coexistence.\"\n ms.topic: concept-article\n-ms.date: 10/29/2026\n+ms.date: 11/30/2026\n ms.subservice: entra-internet-access\n ai-usage: ai-assisted\n ---\n@@ -112,11 +112,19 @@ A web filtering rule includes the following settings:\n \n - **Rule name, description, and priority**: Rules are evaluated in priority order within the policy.\n - **Status**: Enable or disable the rule.\n-- **Source** (optional): Scope the rule to a session type, such as User or Agent.\n+- **Source** (optional): Scope the rule to user or agent traffic. For agent traffic, you can narrow the rule to supported local agent types (preview).\n - **HTTP method request** (optional): Scope the rule to specific HTTP methods.\n - **Destination matching**: Specify the URLs, FQDNs, and web categories the rule applies to.\n - **Rule action**: Set the rule to **Allow** or **Block**.\n \n+To target specific local agent types, turn on **Source** and select **Agent** under **Session type**. Next to **Agent type**, select **Add agent types**. In the **Select agent types** pane, choose one or more agent types, then select **Add**.\n+\n+[![Screenshot of the Select agent types pane showing the search field, agent type checkboxes, selected items pane, and Add button.](media/concept-web-filtering/select-agent-types.png)](media/concept-web-filtering/select-agent-types.png#lightbox)\n+\n+For the current list of supported local agent types on Windows, see the [Microsoft Defender for Endpoint AI agent support matrix](/defender-endpoint/ai-agent-support-matrix#windows).\n+\n+For example, to block a local agent type from accessing a website, select that agent type as the source, enter the website URL as the destination, and set the action to **Block**. Both the agent type and the URL must match. User traffic and traffic from other agent types don't match this rule. Other rules or the policy's default action can still block that traffic.\n+\n ## Destination matching behavior\n \n Web category matching is unchanged between V1 and V2. URL matching behavior is important to understand, especially for destinations that were previously authored as FQDNs.\n",
+      "baseCommitSha": "756a8e7a4cbdc8a27d9bf181a42343b18282d02d",
+      "commitSha": "5f007b8077472abe9d90e2fb8757d702c0617fdb",
+      "commitMessage": "Document agent type targeting in web filtering and MCP rules (#15316)",
+      "commitAuthor": "Teresa Yao",
+      "commitDate": "2026-12-16 00:35:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/global-secure-access/concept-web-filtering.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/global-secure-access/concept-web-filtering",
+      "eventId": "entra-docs:5f007b8077472abe9d90e2fb8757d702c0617fdb:modified:docs/global-secure-access/concept-web-filtering.md",
+      "firstSeenAt": "2026-12-16T14:20:42.850Z",
+      "englishSummary": {
+        "category": "Feature update",
+        "headline": "Web filtering can target specific local agent types",
+        "summary": "Documentation now explains how to select supported local agent types (preview) as rule sources, with an example for blocking an agent type from a website.",
+        "adminImpact": "Administrators can create more precise rules that match both the selected agent type and destination URL; no action is required.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/global-secure-access/how-to-configure-mcp-firewall.md",
+      "status": "modified",
+      "additions": 47,
+      "deletions": 39,
+      "changes": 86,
+      "patch": "diff --git a/docs/global-secure-access/how-to-configure-mcp-firewall.md b/docs/global-secure-access/how-to-configure-mcp-firewall.md\nindex 9ac441918e5..74f49382dd2 100644\n--- a/docs/global-secure-access/how-to-configure-mcp-firewall.md\n+++ b/docs/global-secure-access/how-to-configure-mcp-firewall.md\n@@ -2,7 +2,7 @@\n title: Configure Global Secure Access MCP firewall to secure Model Context Protocol traffic\r\n description: \"Learn how to configure the Global Secure Access MCP firewall to inspect, audit, and enforce Allow or Block policies on Model Context Protocol traffic between AI agents and remote MCP servers.\"\r\n ms.topic: how-to\r\n-ms.date: 08/06/2026\r\n+ms.date: 12/15/2026\r\n ms.reviewer: katabish\r\n ms.custom: sfi-image-nochange\r\n ai-usage: ai-assisted\r\n@@ -83,70 +83,78 @@ To configure the MCP firewall, complete the following steps:\n \r\n ### Create an MCP policy\r\n \r\n-1.  Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) as a [Global Secure Access Administrator](reference-role-based-permissions.md#global-secure-access-administrator).\r\n-2.  Browse to **Global Secure Access** > **Secure** > **MCP policies (Preview)**.\r\n-3.  Select **+ Create policy**.\r\n-4.  On the **Basics** tab, enter the policy **Name** and **Description**.\r\n-5.  On the **Policy settings** tab, pick a **Default action** of Allow or Block.\r\n-6.  On the **Add rules** tab, add one or more rules. For each rule, enter the **Rule name**, **Priority, Description**, **Status**, and then configure the matching conditions.\r\n-7.  Configure **MCP protocol versions** to allow or block based on MCP version used for communication.\r\n+1. Sign in to the [Microsoft Entra admin center](https://entra.microsoft.com) as a [Global Secure Access Administrator](reference-role-based-permissions.md#global-secure-access-administrator).\r\n+1. Browse to **Global Secure Access** > **Secure** > **MCP policies (Preview)**.\r\n+1. Select **+ Create policy**.\r\n+1. On the **Basics** tab, enter the policy **Name** and **Description**.\r\n+1. On the **Policy settings** tab, pick a **Default action** of Allow or Block.\r\n+1. On the **Add rules** tab, add one or more rules. For each rule, enter the **Rule name**, **Priority, Description**, **Status**, and then configure the matching conditions.\r\n+1. (Optional) To target specific supported local agent types (preview), under **Agent conditions**, select **Any** under **Agent types**. In the **Select agent types** pane, choose one or more agent types, then select **Add**. If you don't select any agent types, the rule isn't restricted by agent type.\r\n \r\n-:::image type=\"content\" source=\"media/how-to-configure-mcp-firewall/mcp-protocol-version.png\" alt-text=\"Screenshot showing MCP protocol version.\" lightbox=\"media/how-to-configure-mcp-firewall/mcp-protocol-version.png\":::\r\n+    :::image type=\"content\" source=\"media/how-to-configure-mcp-firewall/select-agent-types.png\" alt-text=\"Screenshot of the Select agent types pane showing the search field, agent type checkboxes, selected items pane, and Add button.\" lightbox=\"media/how-to-configure-mcp-firewall/select-agent-types.png\":::\r\n \r\n-8.  You may also configure specific **MCP methods**, **Transport protocol**, and **Protected resource metadata**.\r\n-9.  Configure **MCP server primitives** based on your requirements:\r\n+    Both the agent type and the configured MCP matching conditions must match. User traffic and traffic from other agent types don't match this rule. Other rules or the policy's default action can still block that traffic.\r\n \r\n-  - **Block all MCP traffic.** Add a block rule with no server or primitive scoping to disable all MCP protocol traffic across the assigned users.\r\n+    For the current list of supported local agent types on Windows, see the [Microsoft Defender for Endpoint AI agent support matrix](/defender-endpoint/ai-agent-support-matrix#windows).\r\n \r\n-  - **Match on discovered MCP servers.** Scope the rule to a discovered MCP server based on Gen AI insights\r\n+1. Configure **MCP protocol versions** to allow or block based on MCP version used for communication.\r\n \r\n-    - Click on **View suggested MCP servers from recent activity**.\r\n+    :::image type=\"content\" source=\"media/how-to-configure-mcp-firewall/mcp-protocol-version.png\" alt-text=\"Screenshot showing MCP protocol version.\" lightbox=\"media/how-to-configure-mcp-firewall/mcp-protocol-version.png\":::\r\n \r\n-    - Pick one or more servers and tools from suggested MCP servers.\r\n+1. You may also configure specific **MCP methods**, **Transport protocol**, and **Protected resource metadata**.\r\n+1. Configure **MCP server primitives** based on your requirements:\r\n \r\n-    - Select **Add servers and tools**.\r\n+    - **Block all MCP traffic.** Add a block rule with no server or primitive scoping to disable all MCP protocol traffic across the assigned users, subject to any agent type conditions you selected.\r\n \r\n-  - **Match on known MCP servers.** Scope the rule to one or more known MCP servers by:\r\n+    - **Match on discovered MCP servers.** Scope the rule to a discovered MCP server based on Gen AI insights\r\n \r\n-    - **Server URL** — enter the server URL, or a comma separated list.\r\n+        - Click on **View suggested MCP servers from recent activity**.\r\n \r\n-    - Click on **Add server.**\r\n+        - Pick one or more servers and tools from suggested MCP servers.\r\n \r\n-  - **Match on discovered tools.** Discover and add the tools that a server exposes:\r\n+        - Select **Add servers and tools**.\r\n \r\n-    - Add an MCP server URL. Select **Add server**.\r\n+    - **Match on known MCP servers.** Scope the rule to one or more known MCP servers by:\r\n \r\n-    - Once the server is added, select **Discover**.\r\n+        - **Server URL** — enter the server URL, or a comma separated list.\r\n \r\n-    - Tools available under this server are listed and a classification is auto applied.\r\n+        - Click on **Add server.**\r\n \r\n-    - You can granularly select the tools to be in scope for this rule.\r\n+    - **Match on discovered tools.** Discover and add the tools that a server exposes:\r\n \r\n-    - Select a matching condition on the tool name for this rule to be applied.\r\n+        - Add an MCP server URL. Select **Add server**.\r\n \r\n-:::image type=\"content\" source=\"media/how-to-configure-mcp-firewall/mcp-discovered-tools.png\" alt-text=\"Screenshot showing discovered tools.\" lightbox=\"media/how-to-configure-mcp-firewall/mcp-discovered-tools.png\":::\r\n+        - Once the server is added, select **Discover**.\r\n \r\n-  - **Add a primitive manually.** If an MCP server requires authentication or isn't reachable, tools, resources, or prompts can be added manually as well.\r\n+        - Tools available under this server are listed and a classification is auto applied.\r\n \r\n-    - Add an MCP server URL. Select **Add server**.\r\n+        - You can granularly select the tools to be in scope for this rule.\r\n \r\n-    - Select **Add Manually.**\r\n+        - Select a matching condition on the tool name for this rule to be applied.\r\n \r\n-    - Choose the primitive **type** from **Tool, Resource, or Prompt.**\r\n+        :::image type=\"content\" source=\"media/how-to-configure-mcp-firewall/mcp-discovered-tools.png\" alt-text=\"Screenshot showing discovered tools.\" lightbox=\"media/how-to-configure-mcp-firewall/mcp-discovered-tools.png\":::\r\n \r\n-    - Provide a **Name** and **Description.**\r\n+    - **Add a primitive manually.** If an MCP server requires authentication or isn't reachable, tools, resources, or prompts can be added manually as well.\r\n \r\n-    - Select **Add**.\r\n+        - Add an MCP server URL. Select **Add server**.\r\n \r\n-    - Select a matching condition on the tool name for this rule to be applied.\r\n+        - Select **Add Manually.**\r\n \r\n-:::image type=\"content\" source=\"media/how-to-configure-mcp-firewall/mcp-manual-tools.png\" alt-text=\"Screenshot showing manual option.\" lightbox=\"media/how-to-configure-mcp-firewall/mcp-manual-tools.png\":::\r\n+        - Choose the primitive **type** from **Tool, Resource, or Prompt.**\r\n \r\n-10. Set the **Action** to **Allow** or **Block**.\r\n-11. Click **Add**.\r\n-12. Select **Next** when all rules are added.\r\n-13. On the **Review** tab, review your settings.\r\n-14. Click **Create** to create the policy.\r\n+        - Provide a **Name** and **Description.**\r\n+\r\n+        - Select **Add**.\r\n+\r\n+        - Select a matching condition on the tool name for this rule to be applied.\r\n+\r\n+        :::image type=\"content\" source=\"media/how-to-configure-mcp-firewall/mcp-manual-tools.png\" alt-text=\"Screenshot showing manual option.\" lightbox=\"media/how-to-configure-mcp-firewall/mcp-manual-tools.png\":::\r\n+\r\n+1. Set the **Action** to **Allow** or **Block**.\r\n+1. Click **Add**.\r\n+1. Select **Next** when all rules are added.\r\n+1. On the **Review** tab, review your settings.\r\n+1. Click **Create** to create the policy.\r\n \r\n > [!TIP]\r\n > To discover which MCP servers and tools are in use in your organization before you author rules, review MCP traffic in **Global Secure Access** > **Monitor** > **Generative AI Insights**. Select an `initialize` response event to see a server’s reported tools and capabilities. For more information, see [How to view Model Context Protocol (MCP) traffic logs in Global Secure Access](how-to-view-model-context-protocol-logging.md).\r\n",
+      "baseCommitSha": "756a8e7a4cbdc8a27d9bf181a42343b18282d02d",
+      "commitSha": "5f007b8077472abe9d90e2fb8757d702c0617fdb",
+      "commitMessage": "Document agent type targeting in web filtering and MCP rules (#15316)",
+      "commitAuthor": "Teresa Yao",
+      "commitDate": "2026-12-16 00:35:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/global-secure-access/how-to-configure-mcp-firewall.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/global-secure-access/how-to-configure-mcp-firewall",
+      "eventId": "entra-docs:5f007b8077472abe9d90e2fb8757d702c0617fdb:modified:docs/global-secure-access/how-to-configure-mcp-firewall.md",
+      "firstSeenAt": "2026-12-16T14:20:42.858Z",
+      "englishSummary": {
+        "category": "New feature",
+        "headline": "MCP rules can target specific local agent types",
+        "summary": "The documentation now describes optional agent type conditions for MCP policies. Rules apply only when both the selected agent type and MCP matching conditions match; supported Windows agent types are listed in the linked support matrix.",
+        "adminImpact": "Administrators can scope MCP allow or block rules to specific agent types. No action is required unless they want to use this targeting.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/global-secure-access/how-to-configure-web-content-filtering.md",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 0,
+      "changes": 2,
+      "patch": "diff --git a/docs/global-secure-access/how-to-configure-web-content-filtering.md b/docs/global-secure-access/how-to-configure-web-content-filtering.md\nindex 38a611cc47c..883153d24c7 100644\n--- a/docs/global-secure-access/how-to-configure-web-content-filtering.md\n+++ b/docs/global-secure-access/how-to-configure-web-content-filtering.md\n@@ -94,6 +94,8 @@ Source traffic type filtering lets you scope web content filtering rules to spec\n > [!NOTE]\n > When a request doesn't originate from an AI agent, traffic is classified as **User**. To match this traffic, explicitly target **User** in a rule.\n \n+To target a specific local agent type instead of all agent traffic, [configure the source in a V2 web filtering rule](concept-web-filtering.md#add-rules-to-a-policy).\n+\n ### Example: Block AI agents from accessing social networking sites\n \n To prevent AI agents from accessing social networking websites while allowing user traffic:\n",
+      "baseCommitSha": "756a8e7a4cbdc8a27d9bf181a42343b18282d02d",
+      "commitSha": "5f007b8077472abe9d90e2fb8757d702c0617fdb",
+      "commitMessage": "Document agent type targeting in web filtering and MCP rules (#15316)",
+      "commitAuthor": "Teresa Yao",
+      "commitDate": "2026-12-16 00:35:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/global-secure-access/how-to-configure-web-content-filtering.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/global-secure-access/how-to-configure-web-content-filtering",
+      "eventId": "entra-docs:5f007b8077472abe9d90e2fb8757d702c0617fdb:modified:docs/global-secure-access/how-to-configure-web-content-filtering.md",
+      "firstSeenAt": "2026-12-16T14:20:42.864Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Web filtering documentation adds local agent targeting guidance",
+        "summary": "The guide now explains how to target a specific local agent type instead of all agent traffic by configuring the source in a V2 web filtering rule.",
+        "adminImpact": "Administrators can use this guidance to scope web filtering rules to the intended local agent type.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/id-governance/entitlement-management-access-package-resources.md",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 0,
+      "changes": 5,
+      "patch": "diff --git a/docs/id-governance/entitlement-management-access-package-resources.md b/docs/id-governance/entitlement-management-access-package-resources.md\nindex 676cf74d13e..62c76b731d2 100644\n--- a/docs/id-governance/entitlement-management-access-package-resources.md\n+++ b/docs/id-governance/entitlement-management-access-package-resources.md\n@@ -101,6 +101,11 @@ You can select any [Microsoft Entra security group or Microsoft 365 Group](/entr\n - Dynamic membership groups can't be updated by adding or removing a member, so they aren't suitable for use with entitlement management.\n - Microsoft 365 groups have additional constraints, described in the [overview of Microsoft 365 Groups for administrators](/microsoft-365/admin/create-groups/office-365-groups), including a limit of 100 owners per group, limits on how many members can access Group conversations concurrently, and 7,000 groups per member.\n \n+> [!IMPORTANT]\n+> Microsoft 365 group hidden membership settings don't hide related access package records in entitlement management. Applications granted the administrator-consented `EntitlementManagement.Read.All` application permission can read access package resource roles and assignments, including assignee details. Correlating these records might reveal hidden group membership for access delivered through an access package, without permission to read hidden membership directly.\n+>\n+> Access package assignments aren't an authoritative or complete group membership list and don't necessarily indicate access to every resource. Grant entitlement management read permissions only to trusted applications authorized to access this potentially sensitive information.\n+\n For more information, see [Compare groups](/office365/admin/create-groups/compare-groups) and [Microsoft 365 Groups and Microsoft Teams](/microsoftteams/office-365-groups).\n \n 1. On the **Add resource roles to access package** page, select **Groups and Teams** to open the Select groups pane.\n",
+      "baseCommitSha": "2e1616f8c1997974c11c5f26976a8babe02a8131",
+      "commitSha": "756a8e7a4cbdc8a27d9bf181a42343b18282d02d",
+      "commitMessage": "Clarify hidden membership visibility in entitlement management (#15291)",
+      "commitAuthor": "jconley76",
+      "commitDate": "2026-12-15 18:06:14 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/id-governance/entitlement-management-access-package-resources.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/id-governance/entitlement-management-access-package-resources",
+      "eventId": "entra-docs:756a8e7a4cbdc8a27d9bf181a42343b18282d02d:modified:docs/id-governance/entitlement-management-access-package-resources.md",
+      "firstSeenAt": "2026-12-16T14:20:42.876Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Clarifies visibility of access package records",
+        "summary": "Microsoft 365 group hidden membership settings do not hide related access package records. Applications with the `EntitlementManagement.Read.All` permission can read access package resource roles and assignments, including assignee details.",
+        "adminImpact": "Treat this information as potentially sensitive and grant entitlement management read permissions only to trusted applications.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity-platform/how-to-prepare-app-coop-enforcement.md",
+      "status": "modified",
+      "additions": 13,
+      "deletions": 1,
+      "changes": 14,
+      "patch": "diff --git a/docs/identity-platform/how-to-prepare-app-coop-enforcement.md b/docs/identity-platform/how-to-prepare-app-coop-enforcement.md\nindex 8e87968435f..88fce33b7cf 100644\n--- a/docs/identity-platform/how-to-prepare-app-coop-enforcement.md\n+++ b/docs/identity-platform/how-to-prepare-app-coop-enforcement.md\n@@ -6,7 +6,7 @@ ms.author: ahmemohamed\n ms.service: identity-platform\n ms.topic: how-to\n ms.custom: msecd-doc-authoring-1026\n-ms.date: 09/24/2026\n+ms.date: 12/15/2026\n ai-usage: ai-generated\n #customer intent: As an application developer, I want to make my apps compatible with Microsoft Entra COOP policy so that users can keep signing in and my apps mitigate popup-based social engineering threats.\n ---\n@@ -34,6 +34,18 @@ For migration instructions, see [Migrate from MSAL Browser v4 to v5](/entra/msal\n 1. Update your MSAL.js package to the latest supported version (v5).\n 1. Test interactive sign-in to confirm that popups complete successfully with COOP enabled.\n \n+## Use request-level COOP handling with MSAL.js\n+\n+MSAL Browser 5.27.0 and later supports the popup origin check done (POCD) parameter. This lets MSAL signal when Microsoft Entra can omit the enforcing COOP header for an individual authentication request. Unlike setting `coopEnforcement` to `false`, POCD doesn't disable enforcement across the entire application.\n+\n+This capability is available to both first-party and third-party applications. Continue to prefer a COOP-compatible flow and keep the default origin check enabled. For supported scenarios and configuration instructions, see [POCD configuration guidance](https://github.com/AzureAD/microsoft-authentication-library-for-js/blob/696779f9dd4b845902f441b40a3ee541e5eeb31a/lib/msal-browser/docs/configuration.md#the-pocd-parameter). For version information, see the [MSAL Browser 5.27.0 release notes](https://github.com/AzureAD/microsoft-authentication-library-for-js/releases/tag/msal-browser-v5.27.0).\n+\n+> [!WARNING]\n+> Disabling the origin check causes MSAL to send `pocd=1` without verifying the hosting environment.\n+> Review the documented security requirements before using this option or legacy polling.\n+\n+Updating MSAL doesn't automatically remove an existing app-wide COOP exception. Validate your authentication flows before removing an exception.\n+\n ## Manage COOP policy enforcement\n \n If you can't upgrade to MSAL.js v5 right away or use a different library, temporarily continue using your existing flow by managing COOP enforcement. Use the Microsoft Graph self-service API while you implement a COOP-compatible authentication flow or upgrade to MSAL.js v5.\n",
+      "baseCommitSha": "56bebdbe25897ea88e01248bc53086bd4af3085d",
+      "commitSha": "477c96f11a98801c3a142f4440720d5c819bbb78",
+      "commitMessage": "docs: add request-level POCD guidance for COOP preparation",
+      "commitAuthor": "Ahmed Mohamed",
+      "commitDate": "2026-12-15 16:12:55 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/how-to-prepare-app-coop-enforcement.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-prepare-app-coop-enforcement",
+      "eventId": "entra-docs:477c96f11a98801c3a142f4440720d5c819bbb78:modified:docs/identity-platform/how-to-prepare-app-coop-enforcement.md",
+      "firstSeenAt": "2026-12-16T14:20:42.977Z",
+      "englishSummary": {
+        "category": "New feature",
+        "headline": "Request-level COOP handling is documented for MSAL.js",
+        "summary": "MSAL Browser 5.27.0 and later supports the POCD parameter, allowing Microsoft Entra to omit the enforcing COOP header for individual authentication requests.",
+        "adminImpact": "Administrators preparing COOP enforcement should review the POCD security guidance, keep origin checks enabled by default, and validate authentication flows before removing existing app-wide exceptions.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
     }
   ],
   "deletedFiles": [],
   "messageCenterItems": [],
   "summary": {
-    "totalCommits": 2,
-    "totalFiles": 4,
+    "totalCommits": 6,
+    "totalFiles": 10,
     "authors": [
+      "Ahmed Mohamed",
       "Grace Nagy",
+      "Teresa Yao",
       "jconley76"
     ]
   },
   "englishSummary": {
-    "overview": "Today's report includes 1 new, 3 updated, and 0 removed Microsoft Entra documentation files across 2 documentation areas.",
+    "overview": "Today's report includes 1 new, 9 updated, and 0 removed Microsoft Entra documentation files across 4 documentation areas.",
     "groups": [
       {
         "category": "New feature",
@@ -133,9 +291,29 @@
       {
         "category": "Doc update",
         "title": "id-governance",
-        "summary": "The service limits documentation now lists 500,000 delegated role assignments per tenant and 1,000 per principal.",
+        "summary": "The service limits documentation now lists 500,000 delegated role assignments per tenant and 1,000 per principal. Microsoft 365 group hidden membership settings do not hide related access package records. Applications with the `EntitlementManagement.Read.All` permission can read access package resource roles and assignments, including assignee details.",
         "sourceFiles": [
-          "docs/id-governance/governance-service-limits.md"
+          "docs/id-governance/governance-service-limits.md",
+          "docs/id-governance/entitlement-management-access-package-resources.md"
+        ]
+      },
+      {
+        "category": "Feature update",
+        "title": "global-secure-access",
+        "summary": "The documentation replaces the Agentic Acquire policy workflow with the Internet Access profile’s **Agents** source matching condition. It also updates client guidance: Windows 2.35.136 or later is recommended, and macOS requires 1.1.26030604 or later. Documentation now explains how to select supported local agent types (preview) as rule sources, with an example for blocking an agent type from a website. The documentation now describes optional agent type conditions for MCP policies. Rules apply only when both the selected agent type and MCP matching conditions match; supported Windows agent types are listed in the linked support matrix. The guide now explains how to target a specific local ",
+        "sourceFiles": [
+          "docs/global-secure-access/how-to-manage-internet-access-profile.md",
+          "docs/global-secure-access/concept-web-filtering.md",
+          "docs/global-secure-access/how-to-configure-mcp-firewall.md",
+          "docs/global-secure-access/how-to-configure-web-content-filtering.md"
+        ]
+      },
+      {
+        "category": "New feature",
+        "title": "identity-platform",
+        "summary": "MSAL Browser 5.27.0 and later supports the POCD parameter, allowing Microsoft Entra to omit the enforcing COOP header for individual authentication requests.",
+        "sourceFiles": [
+          "docs/identity-platform/how-to-prepare-app-coop-enforcement.md"
         ]
       }
     ],
@@ -148,7 +326,17 @@
       {
         "category": "Doc update",
         "headline": "id-governance",
-        "detail": "The service limits documentation now lists 500,000 delegated role assignments per tenant and 1,000 per principal."
+        "detail": "The service limits documentation now lists 500,000 delegated role assignments per tenant and 1,000 per principal. Microsoft 365 group hidden membership settings do not hide related access package records. Applications with the `EntitlementManagement.Read.All` permission can read access package resource roles and assignments, including assignee details."
+      },
+      {
+        "category": "Feature update",
+        "headline": "global-secure-access",
+        "detail": "The documentation replaces the Agentic Acquire policy workflow with the Internet Access profile’s **Agents** source matching condition. It also updates client guidance: Windows 2.35.136 or later is recommended, and macOS requires 1.1.26030604 or later. Documentation now explains how to select supported local agent types (preview) as rule sources, with an example for blocking an agent type from a website. The documentation now describes optional agent type conditions for MCP policies. Rules apply only when both the selected agent type and MCP matching conditions match; supported Windows agent types are listed in the linked support matrix. The guide now explains how to target a specific local "
+      },
+      {
+        "category": "New feature",
+        "headline": "identity-platform",
+        "detail": "MSAL Browser 5.27.0 and later supports the POCD parameter, allowing Microsoft Entra to omit the enforcing COOP header for individual authentication requests."
       }
     ],
     "generatedBy": "fallback"
