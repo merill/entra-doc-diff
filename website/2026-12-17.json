@@ -77,6 +77,32 @@
         "generatedBy": "openai",
         "model": "gpt-5.6-luna"
       }
+    },
+    {
+      "filename": "docs/identity-platform/how-to-native-authentication-android.md",
+      "status": "added",
+      "additions": 177,
+      "deletions": 0,
+      "changes": 177,
+      "patch": "diff --git a/docs/identity-platform/how-to-native-authentication-android.md b/docs/identity-platform/how-to-native-authentication-android.md\nnew file mode 100644\nindex 00000000000..268324d67da\n--- /dev/null\n+++ b/docs/identity-platform/how-to-native-authentication-android.md\n@@ -0,0 +1,177 @@\n+---\n+title: Use Android Native Authentication with Microsoft Entra External ID\n+description: Add embedded native authentication V2 to an Android app with Kotlin. Sign customers in, create accounts, and reset passwords with Microsoft Entra External ID.\n+author: djanardhan98\n+ms.author: djanardhan\n+ms.topic: how-to\n+ms.custom: msecd-doc-authoring-1033\n+ms.date: 12/17/2026\n+ai-usage: ai-generated\n+#customer intent: As an Android developer, I want to handle the result of each authentication step so that customers see the screen my external tenant requests next.\n+---\n+\n+# Use embedded native authentication V2 on Android with Microsoft Entra External ID\n+\n+With embedded native authentication, customers sign in, create an account, or reset a password on screens you build. Microsoft Entra External ID determines which screen comes next. For example, after a customer enters an email address, your app might need to ask for a password, collect a code, or let the customer choose a verification method.\n+\n+This guide uses Kotlin coroutines and the Microsoft Authentication Library (MSAL) for Android. All three journeys return the same result type, so your screens can share one result handler.\n+\n+Before you begin, configure an app registration and user flow in an external tenant. Prepare an Android app with Kotlin coroutine support.\n+\n+## Prerequisites\n+\n+- [Configure an app for embedded native authentication](how-to-native-authentication-configure-app.md) in an external tenant. Enable public client and native authentication flows, and associate the app with a sign-up and sign-in user flow.\n+- Have the application (client) ID, directory (tenant) ID, and tenant subdomain ready. Don't put a client secret in the Android app.\n+- Use an Android app with Kotlin coroutine support. For a working project, see the [Android sample](https://github.com/Azure-Samples/ms-identity-ciam-native-auth-android-sample).\n+- If you plan to use browser fallback, register the Android redirect URI for your package name and signing certificate. Set `redirect_uri` in the MSAL configuration used for browser sign-in to that same URI, and configure the matching intent filter in your app manifest. The native-only JSON example below doesn't need `redirect_uri`.\n+- If you call a protected API, configure its delegated permissions and consent.\n+\n+## Add MSAL and create the client\n+\n+Configure one client for your registered app. You can use it for all three journeys.\n+\n+1. In your app module's Gradle dependencies, add the latest stable release of [MSAL for Android](https://github.com/AzureAD/microsoft-authentication-library-for-android/releases) (`com.microsoft.identity.client:msal`) and sync the project.\n+1. Create `res/raw/native_auth_config.json`. Replace the three placeholders with your app and tenant values:\n+\n+    ```json\n+    {\n+      \"client_id\": \"<application-client-id>\",\n+      \"authorities\": [\n+        {\n+          \"type\": \"CIAM\",\n+          \"authority_url\": \"https://<tenant-subdomain>.ciamlogin.com/<tenant-id>\"\n+        }\n+      ],\n+      \"challenge_types\": [\"oob\", \"password\"]\n+    }\n+    ```\n+\n+    Native Android requests don't require a custom domain or a cross-origin resource sharing (CORS) proxy. If you use a tenant-verified custom domain, use its full authority URL. Keep any `challenge_types` and `capabilities` your V1 calls need; V2 doesn't use them to choose the next step.\n+1. Create the client once and pass it to the screens that start a journey. Call this function from a coroutine with your application context and `R.raw.native_auth_config`. The factory is synchronous, so the example calls it off the main thread. If initialization fails, show a setup error instead of starting a journey.\n+\n+    ```kotlin\n+    import android.content.Context\n+    import com.microsoft.identity.client.PublicClientApplication\n+    import com.microsoft.identity.nativeauth.INativeAuthPublicClientApplication\n+    import kotlinx.coroutines.Dispatchers\n+    import kotlinx.coroutines.withContext\n+\n+    suspend fun createClient(context: Context, configResource: Int): INativeAuthPublicClientApplication =\n+        withContext(Dispatchers.IO) {\n+            PublicClientApplication.createNativeAuthPublicClientApplication(\n+                context.applicationContext, configResource\n+            )\n+        }\n+    ```\n+\n+## Start sign-in, sign-up, or password reset\n+\n+The entry point determines how the journey starts. Its result tells you how to continue.\n+\n+1. From the corresponding screen, collect the customer's username. Pass it to the V2 entry point for the journey they chose. Supply any delegated scopes or claims on the entry parameters, not when you submit a credential. Don't collect a password until the result asks for one.\n+\n+    ```kotlin\n+    import com.microsoft.identity.nativeauth.INativeAuthPublicClientApplication\n+    import com.microsoft.identity.nativeauth.parameters.NativeAuthResetPasswordParametersV2\n+    import com.microsoft.identity.nativeauth.parameters.NativeAuthSignInParametersV2\n+    import com.microsoft.identity.nativeauth.parameters.NativeAuthSignUpParametersV2\n+    import com.microsoft.identity.nativeauth.statemachine.results.NativeAuthResultV2\n+\n+    suspend fun signIn(client: INativeAuthPublicClientApplication, username: String, requestedScopes: List<String>) =\n+        client.signInV2(NativeAuthSignInParametersV2(username).apply { scopes = requestedScopes })\n+\n+    suspend fun signUp(client: INativeAuthPublicClientApplication, email: String): NativeAuthResultV2 =\n+        client.signUpV2(NativeAuthSignUpParametersV2(email))\n+\n+    suspend fun resetPassword(client: INativeAuthPublicClientApplication, username: String): NativeAuthResultV2 =\n+        client.resetPasswordV2(NativeAuthResetPasswordParametersV2(username))\n+    ```\n+\n+1. Pass the result of each call to the same handler. Show a screen based on the **returned result**, not the journey you started. For example, sign-up can find an existing account and return a sign-in step. Tell the customer they're signing in, not choosing a new password.\n+\n+## Connect a verification screen to the result handler\n+\n+The code screen needs two things from the result: the destination to show the customer and the state to use when they respond.\n+\n+1. Dispatch each `NativeAuthResultV2` by type. The example below connects a one-time code screen. Supply your own functions to show that screen, show the signed-in account, handle errors, and route the [other supported steps](#handle-the-other-steps). A result you don't recognize isn't a successful sign-in.\n+\n+    ```kotlin\n+    import com.microsoft.identity.nativeauth.statemachine.errors.NativeAuthErrorV2\n+    import com.microsoft.identity.nativeauth.statemachine.results.NativeAuthResultV2\n+    import com.microsoft.identity.nativeauth.statemachine.states.AccountState\n+\n+    fun handleResult(\n+        result: NativeAuthResultV2,\n+        showCode: (NativeAuthResultV2.CodeRequired) -> Unit,\n+        signedIn: (AccountState) -> Unit,\n+        showError: (NativeAuthErrorV2) -> Unit,\n+        handleOtherStep: (NativeAuthResultV2) -> Unit\n+    ) {\n+        when (result) {\n+            is NativeAuthResultV2.CodeRequired -> showCode(result)\n+            is NativeAuthResultV2.Complete -> signedIn(result.resultValue)\n+            is NativeAuthErrorV2 -> showError(result)\n+            else -> handleOtherStep(result)\n+        }\n+    }\n+    ```\n+\n+1. When `showCode` runs, retain the supplied `CodeRequired` result for that screen. Use `sentTo`, `channel`, and `codeLength` from the result to tell the customer where to look and what to enter. On **Verify**, submit the code through that result's `nextState`. Disable repeat submissions while the request runs.\n+\n+    ```kotlin\n+    import com.microsoft.identity.nativeauth.statemachine.errors.NativeAuthErrorV2\n+    import com.microsoft.identity.nativeauth.statemachine.results.NativeAuthResultV2\n+\n+    suspend fun verifyCode(\n+        step: NativeAuthResultV2.CodeRequired,\n+        code: String,\n+        showInvalidCode: () -> Unit,\n+        dispatch: (NativeAuthResultV2) -> Unit\n+    ) {\n+        val result = step.nextState.submitCode(code)\n+        if (result is NativeAuthErrorV2 && result.isInvalidCode()) {\n+            showInvalidCode()\n+        } else {\n+            dispatch(result)\n+        }\n+    }\n+    ```\n+\n+1. In `showInvalidCode`, keep the current screen open so the customer can correct a rejected code. On **Resend**, call `step.nextState.resendCode()` and dispatch its result. Resend is available only if the service returned a resend link for that step. If it's unavailable, tell the customer instead of showing a \"code sent\" message. If MSAL returns a new verification step, use its state and delivery details instead of the old ones. The same rule applies to `resendChallenge()`.\n+\n+## Handle the other steps\n+\n+Your tenant's user flow can request more than a first-factor code. Use the result type to distinguish a sign-in challenge from registration or recovery.\n+\n+1. Add a branch for each result your app supports. In the table, `nextState` belongs to the result you just received. Feed the result of every operation back to the handler.\n+\n+    | Result | What to show and call |\n+    | --- | --- |\n+    | `AuthMethodSelectionRequired` | Show only `result.authMethods`. Pass the selected `AuthMethod` object to `nextState.selectAuthMethod(method)`. Selection can occur during sign-in, recovery, or multifactor authentication (MFA). |\n+    | `PasswordRequired` or `ExistingAccountPasswordRequired` | Collect a password and call `nextState.submitPassword(password)` with a `CharArray`. The existing-account prompt asks for the **current** password. |\n+    | `ExistingAccountCodeRequired` | Explain that the code signs the customer in to their existing account. Use `nextState.submitCode(code)` or `nextState.resendCode()`. |\n+    | `AttributesRequired` | Build the form from `result.requiredAttributes`. Pass the collected `UserAttributes` to `nextState.submitAttributes(attributes)`. Don't include the reserved names `email` or `password`. |\n+    | `MFAVerificationRequired` | Ask for the code sent to the registered factor. Call `nextState.submitChallenge(code)` or `nextState.resendChallenge()`. |\n+    | `StrongAuthRegistrationRequired` | Let the customer choose an offered method from `result.authMethods` and supply a verification contact. Call `nextState.selectAuthMethod(method, verificationContact)` to register it. |\n+    | `StrongAuthVerificationRequired` | Verify the new contact with `nextState.submitChallenge(code)`, or request another code with `nextState.resendChallenge()`. |\n+    | `NewPasswordRequired` | Collect and confirm the new password, then pass it as a `CharArray` to `nextState.submitNewPassword(password)`. |\n+    | `SignInAfterSignUpRequired` or `SignInAfterResetPasswordRequired` | The account was created or the password was changed, but the customer isn't signed in. To sign in now, call `nextState.signIn()` without parameters. Otherwise, return to the sign-in screen. |\n+\n+1. During a new native journey, wait for `Complete` before showing signed-in content. Keep its `resultValue` (`AccountState`).\n+1. On app launch, call `client.getCurrentAccount()`. For `GetAccountResult.AccountFound`, restore the signed-in screen using its `resultValue`; no new `Complete` result is needed. For `GetAccountResult.NoAccountFound`, show sign-in. Handle a cache lookup error separately from an empty cache.\n+1. To call a protected API, set `NativeAuthGetAccessTokenParameters.scopes` to the delegated scopes your API requires, then call `accountState.getAccessToken(parameters)` and handle the result. Set the scopes on this request even if you supplied them at sign-in. If `scopes` is null, MSAL requests only the default OpenID Connect scopes, not your API's permissions. An empty list is invalid.\n+\n+## Handle errors and verify the journeys\n+\n+Distinguish errors the customer can correct on the current screen from errors that require a new journey.\n+\n+1. Handle `NativeAuthErrorV2` after both entry points and continuations. For example, use `isInvalidPassword()` for a rejected password, `isInvalidCode()` for a first-factor code, and `isInvalidChallenge()` for an MFA or registration code. If `isInvalidAttributes()` follows an attribute submission, correct the values and retry on the retained attribute state; the error doesn't supply a replacement state.\n+1. If the transaction is no longer usable, discard it and let the customer restart. If `isBrowserRequired()` is true, offer [browser fallback](concept-native-authentication-web-fallback.md) if you've configured it. Show actionable messages, not raw service errors. Don't log passwords, codes, tokens, or profile values.\n+1. Test sign-in with a test account, including an incorrect code and a resend when available. Relaunch the app and confirm that it restores the cached account without starting another sign-in.\n+1. Before testing sign-up or password reset, sign out any signed-in account with `accountState.signOut()` and confirm sign-out succeeded. All three V2 entry points reject a new journey while an account is signed in. If you finish sign-up without taking the optional sign-in step, there's no new session to sign out of before testing reset.\n+1. Create a test account and reset its password. Verify that neither operation alone opens signed-in content. If your tenant requires method selection, MFA, or registration, test those screens with the tenant policy enabled.\n+\n+## Related content\n+\n+- [Migrate an Android app from V1 to V2](how-to-migrate-native-authentication-v1-v2.md#android-migration).\n+- [Configure user attributes for embedded native authentication](concept-native-authentication-user-attributes.md).\n",
+      "baseCommitSha": "5cff9a1f3cd25945042bc46a94a84fbf39f84a91",
+      "commitSha": "ea07e41fb12729d883b724b129da7e6b682f0d70",
+      "commitMessage": "External ID: Document embedded native authentication V2 on Android (#15331)",
+      "commitAuthor": "Disha Janardhan",
+      "commitDate": "2026-12-17 22:27:36 +0530",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/how-to-native-authentication-android.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-native-authentication-android",
+      "eventId": "entra-docs:ea07e41fb12729d883b724b129da7e6b682f0d70:added:docs/identity-platform/how-to-native-authentication-android.md",
+      "firstSeenAt": "2026-12-17T20:20:44.812Z",
+      "englishSummary": {
+        "category": "New feature",
+        "headline": "Android embedded native authentication V2 is documented for External ID",
+        "summary": "A new Kotlin guide explains how Android apps implement sign-in, sign-up, and password-reset journeys using MSAL and embedded native authentication V2.",
+        "adminImpact": "To enable this scenario, configure an External ID app registration and user flow with public client and native authentication flows; configure delegated API permissions and consent when applicable.",
+        "actionRequired": true,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
     }
   ],
   "modifiedFiles": [
@@ -417,38 +443,280 @@
         "generatedBy": "openai",
         "model": "gpt-5.6-luna"
       }
+    },
+    {
+      "filename": "docs/identity/authentication/choose-your-own-telephony-set-up.md",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 1,
+      "changes": 6,
+      "patch": "diff --git a/docs/identity/authentication/choose-your-own-telephony-set-up.md b/docs/identity/authentication/choose-your-own-telephony-set-up.md\nindex 85f6fefd65a..b4889d640e2 100644\n--- a/docs/identity/authentication/choose-your-own-telephony-set-up.md\n+++ b/docs/identity/authentication/choose-your-own-telephony-set-up.md\n@@ -2,7 +2,7 @@\n title: Set up SMS and voice with your own telephony provider in the Microsoft Entra admin center (CYOT)\n description: Use the Microsoft Entra admin center to set up your telephony integration, validate evaluation mode, and gradually roll out SMS and voice delivery.\n ms.topic: how-to\n-ms.date: 10/30/2026\n+ms.date: 12/17/2026\n ai-usage: ai-assisted\n # Customer intent: As an identity administrator, I want to use the Microsoft Entra admin center to configure and test SMS and voice with my telephony provider.\n ---\n@@ -159,6 +159,10 @@ Create a profile for each intended channel. The wizard carries over the current\n \n ### Start in evaluation mode\n \n+Start with **Evaluation** to verify that your integration can process authentication requests from Microsoft Entra. The **Evaluation sampling percentage** determines what share of eligible requests your integration processes for validation. Microsoft continues to deliver SMS messages and voice calls, so this mode doesn't test delivery through your provider.\n+\n+After evaluation succeeds, switch to **Production** when you're ready to test live SMS or voice delivery through your provider. Set **Traffic routed through provider percentage** to a low value. Confirm that users receive their codes and can complete verification, then gradually increase the percentage.\n+\n 1. On **Profile plan**, select **Evaluation**. Review the **Evaluation sampling percentage**, then select **Next**.\n \n     :::image type=\"content\" source=\"media/choose-your-own-telephony-set-up/evaluation-plan.png\" alt-text=\"Redacted screenshot of the Evaluation plan, Microsoft-managed delivery explanation, and evaluation sampling control.\" lightbox=\"media/choose-your-own-telephony-set-up/evaluation-plan.png\":::\n",
+      "baseCommitSha": "00818475e9e75c9e9d0819b8f09e93a5f8021162",
+      "commitSha": "cad4466268a6ef2de893378d524b84a28915a249",
+      "commitMessage": "Clarify CYOT evaluation and production validation",
+      "commitAuthor": "Rasika More",
+      "commitDate": "2026-12-17 12:31:13 -0500",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/authentication/choose-your-own-telephony-set-up.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/choose-your-own-telephony-set-up",
+      "eventId": "entra-docs:cad4466268a6ef2de893378d524b84a28915a249:modified:docs/identity/authentication/choose-your-own-telephony-set-up.md",
+      "firstSeenAt": "2026-12-17T20:20:44.728Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Clarified CYOT evaluation and production validation",
+        "summary": "The guidance now explains using Evaluation to validate authentication requests, then switching to Production with a low provider-traffic percentage before gradually increasing it after successful SMS or voice verification.",
+        "adminImpact": "Administrators can use a staged process to validate their telephony integration and delivery before routing more authentication traffic through the provider.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity/saas-apps/taskize-connect-provisioning-tutorial.md",
+      "status": "modified",
+      "additions": 9,
+      "deletions": 4,
+      "changes": 13,
+      "patch": "diff --git a/docs/identity/saas-apps/taskize-connect-provisioning-tutorial.md b/docs/identity/saas-apps/taskize-connect-provisioning-tutorial.md\nindex 51124a0e994..2f3892e8211 100644\n--- a/docs/identity/saas-apps/taskize-connect-provisioning-tutorial.md\n+++ b/docs/identity/saas-apps/taskize-connect-provisioning-tutorial.md\n@@ -2,7 +2,7 @@\n title: Configure Taskize Connect for automatic user provisioning with Microsoft Entra ID\n description: Learn how to automatically provision and de-provision user accounts from Microsoft Entra ID to Taskize Connect.\n ms.topic: how-to\n-ms.date: 03/24/2026\n+ms.date: 12/15/2026\n # Customer intent: As an IT administrator, I want to learn how to automatically provision and deprovision user accounts from Microsoft Entra ID to Taskize Connect so that I can streamline the user management process and ensure that users have the appropriate access to Taskize Connect.\n --- \n \n@@ -10,6 +10,9 @@ ms.date: 03/24/2026\n \n This article describes the steps you need to perform in both Taskize Connect and Microsoft Entra ID to configure automatic user provisioning. When configured, Microsoft Entra ID automatically provisions and de-provisions users and groups to [Taskize Connect](https://www.taskize.com/) using the Microsoft Entra provisioning service. For important details on what this service does, how it works, and frequently asked questions, see [Automate user provisioning and deprovisioning to SaaS applications with Microsoft Entra ID](~/identity/app-provisioning/user-provisioning.md). \n \n+>[!IMPORTANT]\n+> To improve the security posture of application provisioning, Microsoft is retiring the **OAuth 2.0 Authorization Code Grant** for this application. **Migrate affected provisioning jobs to Workload Identity based  or Client Credential Grant authentication by March 31, 2027**, to avoid disruption to provisioning. After this date, provisioning jobs that continue to use Authorization Code Grant might stop working and could eventually be removed from the service. **This change doesn't affect SSO.** Existing provisioned users can continue signing in, but new users won't be provisioned and changes to existing users and groups won't be synchronized while provisioning isn't functioning.\n+\n ## Capabilities Supported\n > [!div class=\"checklist\"]\n > * Create users in Taskize Connect.\n@@ -17,7 +20,7 @@ This article describes the steps you need to perform in both Taskize Connect and\n > * Keep user attributes synchronized between Microsoft Entra ID and Taskize Connect.\n > * Provision groups and group memberships in Taskize Connect\n > * [Single sign-on](taskize-connect-tutorial.md) to Taskize Connect (recommended).\n-> * Code Auth Grant flow authentication supported.\n+> * OAuth2 Client Credentials Grant authentication supported.\n \n ## Prerequisites\n \n@@ -74,9 +77,11 @@ This section guides you through the steps to configure the Microsoft Entra provi\n \n \t![Screenshot of Provisioning tab automatic.](common/application-provisioning.png)\n \n-1. In the **Tenant URL** field, input your Taskize Connect Tenant URL and Secret Token. Select **Test Connection** to ensure Microsoft Entra ID can connect to Taskize Connect. If the connection fails, ensure your Taskize Connect account has the required admin permissions and try again.\n+1. If you selected **OAuth2 client credentials grant** as the authentication method, input the **Tenant URL**, the **Client identifier**, the **Client secret** and the **OAuth token endpoint** which you have copied from Taskize Connect.\n+\n+   ![Screenshot of showing the test connection.](./media/taskize-connect-provisioning-tutorial/oauth2-entra-configuration.png)\n \n-   ![Screenshot of Provisioning test connection.](common/provisioning-test-connection.png)\n+1. Select **Test Connection** to ensure Microsoft Entra ID can connect toTaskize Connect. If the connection fails, ensure yourTaskize Connect account has Admin permissions and try again.\n \n 1. Select **Create** to create your configuration.\n \n",
+      "baseCommitSha": "f29e07f3ae5530c51591d48f2f72c00a1fa2b364",
+      "commitSha": "6963a9e1346f60c82e912005556ade6a4783afdd",
+      "commitMessage": "Taskize Connect update (#15300)",
+      "commitAuthor": "Hamsika-45",
+      "commitDate": "2026-12-17 22:53:17 +0530",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/saas-apps/taskize-connect-provisioning-tutorial.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/saas-apps/taskize-connect-provisioning-tutorial",
+      "eventId": "entra-docs:6963a9e1346f60c82e912005556ade6a4783afdd:modified:docs/identity/saas-apps/taskize-connect-provisioning-tutorial.md",
+      "firstSeenAt": "2026-12-17T20:20:44.750Z",
+      "englishSummary": {
+        "category": "Retirement",
+        "headline": "Taskize Connect authentication migration required by March 31, 2027",
+        "summary": "The documentation says OAuth 2.0 Authorization Code Grant authentication is being retired for Taskize Connect provisioning. Affected jobs must use workload identity-based or client credentials authentication.",
+        "adminImpact": "Migrate affected provisioning jobs by March 31, 2027, and configure the required authentication details to avoid disruption.",
+        "actionRequired": true,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity/authentication/concept-sms-voice-retirement.md",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "changes": 4,
+      "patch": "diff --git a/docs/identity/authentication/concept-sms-voice-retirement.md b/docs/identity/authentication/concept-sms-voice-retirement.md\nindex 6a357186d1f..14850e9a6da 100644\n--- a/docs/identity/authentication/concept-sms-voice-retirement.md\n+++ b/docs/identity/authentication/concept-sms-voice-retirement.md\n@@ -14,7 +14,7 @@ ms.custom: msecd-doc-authoring-1026\n \n To help enterprises adopt AI at scale, it is imperative for users to use secure authentication and move from phishable authentication methods to phishing-resistant authentication methods like [passkeys](concept-authentication-passkeys-fido2.md). Therefore, Microsoft Entra ID is making passkeys the default sign-in experience, so every organization gets phishing-resistant security by default. SMS and voice are no longer positioned as secure authentication methods and will no longer be provided natively in Entra ID.\n \n-Starting September 1, 2026, passkeys become the default authentication experience and will be automatically enabled for users enabled for SMS or voice. From February 1, 2027, Microsoft-provided telephony delivery for SMS and voice will be retired for all users except Global Administrators and external users. For Global Administrators and external users, Microsoft-provided SMS and voice authentication will be retired on July 1, 2027. Customers who still require these methods should configure a telephony provider through Microsoft Security Store. Choose Your Own Telephony Provider (CYOT) is generally available, with providers including Soprano and Telesign. For provider and offer information, see [Choose a telephony provider for SMS and voice authentication](concept-telephony-providers.md).\n+Starting September 1, 2026, passkeys become the default authentication experience and will be automatically enabled for users enabled for SMS or voice. From February 1, 2027, Microsoft-provided telephony delivery for SMS and voice will be retired for all users except Global Administrators and external users. For Global Administrators and external users, Microsoft-provided SMS and voice authentication will be retired on July 1, 2027. Customers who still require these methods should configure a telephony provider through Microsoft Security Store. [Choose Your Own Telephony Provider (CYOT)](concept-telephony-providers.md#available-telephony-providers) is generally available, with providers including Soprano and Telesign. For provider and offer information, see [Choose a telephony provider for SMS and voice authentication](concept-telephony-providers.md#available-telephony-providers).\n \n If your organization uses SMS-based single-factor authentication (SMS 1F), where users sign in with an SMS code instead of a password, plan to migrate those users to passkeys. If passkeys aren't suitable, choose another supported authentication method that meets your organization's security and sign-in requirements.\n \n@@ -76,7 +76,7 @@ To configure a registration campaign for passkeys:\n Microsoft recommends passkeys as the primary migration path for all users where possible. If you operate in a regulated industry or have an operational need for a telephony channel — for example, specific compliance regimes that require an out-of-band SMS, or scenarios where no other method is workable — you can use a telephony provider available through Microsoft Security Store for those user segments.\n \n 1. Identify the specific user segments where you have a genuine regulatory or operational need for a telephony channel. Document the requirement, such as the applicable regulation or scenario.\n-1. Review the available providers, including Soprano and Telesign, and their offers in [Choose a telephony provider for SMS and voice authentication](concept-telephony-providers.md).\n+1. Review the available providers, including Soprano and Telesign, and their offers in [Choose a telephony provider for SMS and voice authentication](concept-telephony-providers.md#available-telephony-providers).\n 1. Beginning October 30, 2026, customers who need to continue using SMS or voice can select and configure a telephony provider from Microsoft Security Store.\n 1. Stand up the carrier contract through the marketplace flow and test with a pilot group before broad rollout.\n 1. For every other user segment in your tenant, default to passkeys.\n",
+      "baseCommitSha": "b611fc9a131e5ccd13936e16b88c88b4cf1cc608",
+      "commitSha": "455df111fd01030a5fe4b613249043f001d89b48",
+      "commitMessage": "Link CYOT references directly to available telephony providers",
+      "commitAuthor": "marinasanchezz1",
+      "commitDate": "2026-12-17 12:04:13 -0500",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/authentication/concept-sms-voice-retirement.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement",
+      "eventId": "entra-docs:455df111fd01030a5fe4b613249043f001d89b48:modified:docs/identity/authentication/concept-sms-voice-retirement.md",
+      "firstSeenAt": "2026-12-17T20:20:44.765Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Direct link added to available telephony providers",
+        "summary": "The SMS and voice retirement guidance now links directly to the available telephony providers section, including Soprano and Telesign.",
+        "adminImpact": "Administrators can reach provider options more directly when reviewing telephony choices.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity/saas-apps/facebook-work-accounts-provisioning-tutorial.md",
+      "status": "modified",
+      "additions": 6,
+      "deletions": 10,
+      "changes": 16,
+      "patch": "diff --git a/docs/identity/saas-apps/facebook-work-accounts-provisioning-tutorial.md b/docs/identity/saas-apps/facebook-work-accounts-provisioning-tutorial.md\nindex 9c2d938aebf..d72b6bb7633 100644\n--- a/docs/identity/saas-apps/facebook-work-accounts-provisioning-tutorial.md\n+++ b/docs/identity/saas-apps/facebook-work-accounts-provisioning-tutorial.md\n@@ -2,7 +2,7 @@\n title: Configure Meta Work Accounts for automatic user provisioning with Microsoft Entra ID\n description: Learn how to automatically provision and de-provision user accounts from Microsoft Entra ID to Meta Work Accounts.\n ms.topic: how-to\n-ms.date: 12/09/2026\n+ms.date: 12/15/2026\n ms.custom: msecd-doc-authoring-1032\n ai-usage: ai-assisted\n # Customer intent: As an IT administrator, I want to learn how to automatically provision and deprovision user accounts from Microsoft Entra ID to Facebook Work Accounts so that I can streamline the user management process and ensure that users have the appropriate access to Facebook Work Accounts.\n@@ -29,7 +29,7 @@ This article describes the steps you need to perform in both Meta Work Accounts\n > * Remove users in Meta Work Accounts when they don't require access anymore\n > * Keep user attributes synchronized between Microsoft Entra ID and Meta Work Accounts\n > * Single sign-on to Meta Work Accounts (recommended)\n-\n+> * OAuth2 client credentials grant authentication supported\n ## Prerequisites\n \n The scenario outlined in this article assumes that you already have the following prerequisites:\n@@ -75,16 +75,12 @@ This section guides you through the steps to configure the Microsoft Entra provi\n \n     [!INCLUDE [provisioning-oauth-azure-portal](~/includes/provisioning-oauth-azure-portal.md)]\n \n-1. Select **OAuth2 Client Credentials Grant** as the Authentication Method.\n-\n-   1. Enter the **Client ID** and **Client Secret** retrieved from Netskope.\n-\n-   1. Select **Test Connection** to ensure Microsoft Entra ID can connect to  Meta Work Accounts.\n-   \n-   1. If the connection fails, ensure your  Meta Work Accounts account has Admin permissions and try again.\n+1. If you selected **OAuth2 client credentials grant** as the authentication method, input the **Tenant URL**, the **Client identifier**, the **Client secret** and the **OAuth token endpoint** which you have copied from Meta Work Accounts.\n \n       ![Screenshot of showing the test connection.](./media/facebook-work-accounts-provisioning-tutorial/oauth2-entra-configuration.png)\n \n+1. Select **Test Connection** to ensure Microsoft Entra ID can connect to Meta work accounts. If the connection fails, ensure your Meta work accounts account has Admin permissions and try again.\n+\n 1. Select **Create** to create your configuration.\t\n \n 1. Select **Properties** in the **Overview** page. \n@@ -135,4 +131,4 @@ This section guides you through the steps to configure the Microsoft Entra provi\n \n ## Related content\n \n-* [Learn how to review logs and get reports on provisioning activity](~/identity/app-provisioning/check-status-user-account-provisioning.md)\n\\ No newline at end of file\n+* [Learn how to review logs and get reports on provisioning activity](~/identity/app-provisioning/check-status-user-account-provisioning.md)\n",
+      "baseCommitSha": "ea07e41fb12729d883b724b129da7e6b682f0d70",
+      "commitSha": "c37c7cb810e93cb83cf1e7fcec894a25102950be",
+      "commitMessage": "Meta work accounts update (#15281)",
+      "commitAuthor": "Hamsika-45",
+      "commitDate": "2026-12-17 22:30:33 +0530",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/saas-apps/facebook-work-accounts-provisioning-tutorial.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/saas-apps/facebook-work-accounts-provisioning-tutorial",
+      "eventId": "entra-docs:c37c7cb810e93cb83cf1e7fcec894a25102950be:modified:docs/identity/saas-apps/facebook-work-accounts-provisioning-tutorial.md",
+      "firstSeenAt": "2026-12-17T20:20:44.780Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Meta work accounts provisioning setup updated",
+        "summary": "The tutorial now documents OAuth2 client credentials grant support and instructs administrators to enter the tenant URL, client identifier, client secret, and OAuth token endpoint from Meta work accounts.",
+        "adminImpact": "Administrators configuring provisioning should use these updated connection fields and test the connection.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity/authentication/concept-sms-voice-retirement.md",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 3,
+      "changes": 6,
+      "patch": "diff --git a/docs/identity/authentication/concept-sms-voice-retirement.md b/docs/identity/authentication/concept-sms-voice-retirement.md\nindex 5ea936ce14c..6a357186d1f 100644\n--- a/docs/identity/authentication/concept-sms-voice-retirement.md\n+++ b/docs/identity/authentication/concept-sms-voice-retirement.md\n@@ -2,7 +2,7 @@\n title: Passkeys by default and retirement of Microsoft-provided SMS and voice authentication\n description: Learn how to prepare for the retirement of Microsoft provided SMS and Voice authentication in Microsoft Entra ID and migrate users to passkeys.\n ms.topic: how-to\n-ms.date: 12/03/2026\n+ms.date: 12/17/2026\n author: marinasanchezz1\n ms.author: marisanchez\n ai-usage: ai-assisted\n@@ -14,7 +14,7 @@ ms.custom: msecd-doc-authoring-1026\n \n To help enterprises adopt AI at scale, it is imperative for users to use secure authentication and move from phishable authentication methods to phishing-resistant authentication methods like [passkeys](concept-authentication-passkeys-fido2.md). Therefore, Microsoft Entra ID is making passkeys the default sign-in experience, so every organization gets phishing-resistant security by default. SMS and voice are no longer positioned as secure authentication methods and will no longer be provided natively in Entra ID.\n \n-Starting September 1, 2026, passkeys become the default authentication experience and will be automatically enabled for users enabled for SMS or voice. From February 1, 2027, Microsoft-provided telephony delivery for SMS and voice will be retired for all users except Global Administrators and external users. For Global Administrators and external users, Microsoft-provided SMS and voice authentication will be retired on July 1, 2027. Customers who still require these methods should configure a telephony provider through Microsoft Security Store. Soprano and Telesign are the initial providers available during the private preview, and more providers will become available by general availability. For provider and offer information, see [Choose a telephony provider for SMS and voice authentication](concept-telephony-providers.md).\n+Starting September 1, 2026, passkeys become the default authentication experience and will be automatically enabled for users enabled for SMS or voice. From February 1, 2027, Microsoft-provided telephony delivery for SMS and voice will be retired for all users except Global Administrators and external users. For Global Administrators and external users, Microsoft-provided SMS and voice authentication will be retired on July 1, 2027. Customers who still require these methods should configure a telephony provider through Microsoft Security Store. Choose Your Own Telephony Provider (CYOT) is generally available, with providers including Soprano and Telesign. For provider and offer information, see [Choose a telephony provider for SMS and voice authentication](concept-telephony-providers.md).\n \n If your organization uses SMS-based single-factor authentication (SMS 1F), where users sign in with an SMS code instead of a password, plan to migrate those users to passkeys. If passkeys aren't suitable, choose another supported authentication method that meets your organization's security and sign-in requirements.\n \n@@ -76,7 +76,7 @@ To configure a registration campaign for passkeys:\n Microsoft recommends passkeys as the primary migration path for all users where possible. If you operate in a regulated industry or have an operational need for a telephony channel — for example, specific compliance regimes that require an out-of-band SMS, or scenarios where no other method is workable — you can use a telephony provider available through Microsoft Security Store for those user segments.\n \n 1. Identify the specific user segments where you have a genuine regulatory or operational need for a telephony channel. Document the requirement, such as the applicable regulation or scenario.\n-1. Review the initial private-preview providers, Soprano and Telesign, and their offers in [Choose a telephony provider for SMS and voice authentication](concept-telephony-providers.md). More providers will become available by general availability.\n+1. Review the available providers, including Soprano and Telesign, and their offers in [Choose a telephony provider for SMS and voice authentication](concept-telephony-providers.md).\n 1. Beginning October 30, 2026, customers who need to continue using SMS or voice can select and configure a telephony provider from Microsoft Security Store.\n 1. Stand up the carrier contract through the marketplace flow and test with a pilot group before broad rollout.\n 1. For every other user segment in your tenant, default to passkeys.\n",
+      "baseCommitSha": "5cff9a1f3cd25945042bc46a94a84fbf39f84a91",
+      "commitSha": "b611fc9a131e5ccd13936e16b88c88b4cf1cc608",
+      "commitMessage": "Remove private-preview wording for generally available CYOT providers",
+      "commitAuthor": "marinasanchezz1",
+      "commitDate": "2026-12-17 11:58:44 -0500",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/authentication/concept-sms-voice-retirement.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/concept-sms-voice-retirement",
+      "eventId": "entra-docs:b611fc9a131e5ccd13936e16b88c88b4cf1cc608:modified:docs/identity/authentication/concept-sms-voice-retirement.md",
+      "firstSeenAt": "2026-12-17T20:20:44.790Z",
+      "englishSummary": {
+        "category": "Generally available",
+        "headline": "Soprano and Telesign are documented as available providers",
+        "summary": "The documentation removes private-preview wording and now lists Soprano and Telesign among the available SMS and voice authentication telephony providers.",
+        "adminImpact": "Administrators can use the updated provider information when evaluating telephony options; no action is required by this documentation change.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity-platform/concept-native-authentication.md",
+      "status": "modified",
+      "additions": 4,
+      "deletions": 3,
+      "changes": 7,
+      "patch": "diff --git a/docs/identity-platform/concept-native-authentication.md b/docs/identity-platform/concept-native-authentication.md\nindex 4d8b7fb57cc..8ff62104431 100644\n--- a/docs/identity-platform/concept-native-authentication.md\n+++ b/docs/identity-platform/concept-native-authentication.md\n@@ -4,8 +4,8 @@ description: Understand how Embedded native authentication gives your applicatio\n ms.service: identity-platform\n ms.subservice: external\n ms.topic: overview\n-ms.date: 12/16/2026\n-ms.custom: msecd-doc-authoring-1026\n+ms.date: 12/17/2026\n+ms.custom: msecd-doc-authoring-1033\n ai-usage: ai-assisted\n #customer intent: As an application developer, I want to understand Embedded native authentication so that I can choose and implement an application-managed authentication experience.\n author: adamstoffel\n@@ -60,7 +60,7 @@ For supported custom authentication extension events, see the [approach comparis\n \n ## Integration responsibilities\n \n-Use the configuration guide and API references for a direct integration, or use a documented JavaScript, Android, or Apple SDK. Follow the [SDK quickstart](quickstart-native-authentication.md) for a React Next.js sample or the [iOS guide](how-to-native-authentication-ios.md) for Swift examples. SDK entry points and supported continuation interfaces are specific to the package and platform.\n+Use the configuration guide and API references for a direct integration, or use a documented JavaScript, Android, or Apple SDK. Follow the [SDK quickstart](quickstart-native-authentication.md) for a React Next.js sample, the [Android guide](how-to-native-authentication-android.md) for Kotlin examples, or the [iOS guide](how-to-native-authentication-ios.md) for Swift examples. SDK entry points and supported continuation interfaces are specific to the package and platform.\n \n For JavaScript and TypeScript, use the generally available V2 SDK APIs in MSAL Browser. The [JavaScript SDK overview](concept-native-authentication-javascript-sdk.md) describes the shared entry points, result states, and error handling. SDK availability doesn't change the service methods enabled for your tenant or the availability of other platform SDKs.\n \n@@ -111,6 +111,7 @@ For native authentication, when reauthentication is required by the policy, Micr\n ## Next steps\n \n - [Run the SDK sign-in quickstart](quickstart-native-authentication.md).\n+- [Use embedded native authentication V2 in an Android app](how-to-native-authentication-android.md).\n - [Use embedded native authentication V2 in an iOS app](how-to-native-authentication-ios.md).\n - [Configure an application for native authentication](how-to-native-authentication-configure-app.md).\n - [Implement the Native Authentication API](reference-native-authentication.md).\n",
+      "baseCommitSha": "5cff9a1f3cd25945042bc46a94a84fbf39f84a91",
+      "commitSha": "ea07e41fb12729d883b724b129da7e6b682f0d70",
+      "commitMessage": "External ID: Document embedded native authentication V2 on Android (#15331)",
+      "commitAuthor": "Disha Janardhan",
+      "commitDate": "2026-12-17 22:27:36 +0530",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/concept-native-authentication.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/concept-native-authentication",
+      "eventId": "entra-docs:ea07e41fb12729d883b724b129da7e6b682f0d70:modified:docs/identity-platform/concept-native-authentication.md",
+      "firstSeenAt": "2026-12-17T20:20:44.801Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Android native authentication guidance added",
+        "summary": "The native authentication concept page now links to the Android guide and includes a Kotlin example reference.",
+        "adminImpact": "Administrators supporting Android integrations can direct developers to the new Android guidance.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
+      "status": "modified",
+      "additions": 5,
+      "deletions": 4,
+      "changes": 9,
+      "patch": "diff --git a/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md b/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md\nindex 1a87c66d36b..0f1cf0b1110 100644\n--- a/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md\n+++ b/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md\n@@ -2,8 +2,8 @@\n title: Migrate Embedded native authentication from V1 to V2\n description: Update a V1 integration for response-driven Embedded native authentication, including SDK interfaces, authorization, attributes, errors, and tokens.\n ms.topic: how-to\n-ms.date: 12/16/2026\n-ms.custom: msecd-doc-authoring-1030\n+ms.date: 12/17/2026\n+ms.custom: msecd-doc-authoring-1033\n ai-usage: ai-generated\n #customer intent: As an application developer, I want to migrate my V1 integration so that my app follows the V2 authentication contract.\n ---\n@@ -60,7 +60,7 @@ Use a Microsoft Authentication Library (MSAL) release that supports the V2 inter\n \n | Platform | SDK requirements | V2 interface |\n | --- | --- | --- |\n-| **Android** | [MSAL for Android](https://github.com/AzureAD/microsoft-authentication-library-for-android/) (`com.microsoft.identity.client:msal`) 8.7.0 or later. | `INativeAuthPublicClientApplication.signInV2`, `signUpV2`, and `resetPasswordV2`; unified `NativeAuthResultV2` results. |\n+| **Android** | Use the latest stable release of [MSAL for Android](https://github.com/AzureAD/microsoft-authentication-library-for-android/releases) (`com.microsoft.identity.client:msal`). | `INativeAuthPublicClientApplication.signInV2`, `signUpV2`, and `resetPasswordV2`; unified `NativeAuthResultV2` results. |\n | **iOS and macOS** | Use the latest stable release of [MSAL for iOS and macOS](https://github.com/AzureAD/microsoft-authentication-library-for-objc/releases). | `MSALNativeAuthPublicClientApplication` V2 entry points; scenario-specific parameter types, shared `MSALNativeAuthFlowDelegate`, and typed per-state delegates. |\n | **JavaScript and TypeScript** | [MSAL for JavaScript releases](https://github.com/AzureAD/microsoft-authentication-library-for-js/releases) (`@azure/msal-browser`). | `ICustomAuthPublicClientApplicationV2` with `signInV2`, `signUpV2`, and `resetPasswordV2`; use the matching V2 input, result, and state types. |\n \n@@ -74,9 +74,10 @@ Display only methods returned for the transaction. Use the shared [method and jo\n \n Keep the existing client factory, but replace V1 parameter objects with `NativeAuthSignInParametersV2`, `NativeAuthSignUpParametersV2`, and `NativeAuthResetPasswordParametersV2`. Pass them to `signInV2`, `signUpV2`, and `resetPasswordV2`. Select V2 through these entry points, not a configuration flag.\n \n-The [Android sample](https://github.com/Azure-Samples/ms-identity-ciam-native-auth-android-sample) demonstrates V1 and V2 journeys.\n+For Kotlin examples, see [Use embedded native authentication V2 in an Android app](how-to-native-authentication-android.md). The [Android sample](https://github.com/Azure-Samples/ms-identity-ciam-native-auth-android-sample) demonstrates V1 and V2 journeys.\n \n - Dispatch `NativeAuthResultV2` after every entry point and continuation. Retain the returned `nextState`.\n+- Handle `AuthMethodSelectionRequired` by showing the returned `authMethods` and passing the user's choice to `nextState.selectAuthMethod(method)`.\n - Classify rejected attributes with `NativeAuthErrorV2.isInvalidAttributes()` and retry `AttributesRequiredStateV2.submitAttributes(...)` on the retained state. Attribute-validation errors don't expose a new state.\n - Handle `NativeAuthResultV2.StrongAuthRegistrationRequired` with `nextState.selectAuthMethod(method, verificationContact)`. Handle `StrongAuthVerificationRequired` with `nextState.submitChallenge(code)` or `nextState.resendChallenge()`.\n - Handle `SignInAfterSignUpRequired` and `SignInAfterResetPasswordRequired` separately from `Complete`. Call `nextState.signIn()` when sign-in is wanted; only `Complete` represents token acquisition.\n",
+      "baseCommitSha": "5cff9a1f3cd25945042bc46a94a84fbf39f84a91",
+      "commitSha": "ea07e41fb12729d883b724b129da7e6b682f0d70",
+      "commitMessage": "External ID: Document embedded native authentication V2 on Android (#15331)",
+      "commitAuthor": "Disha Janardhan",
+      "commitDate": "2026-12-17 22:27:36 +0530",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-migrate-native-authentication-v1-v2",
+      "eventId": "entra-docs:ea07e41fb12729d883b724b129da7e6b682f0d70:modified:docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
+      "firstSeenAt": "2026-12-17T20:20:44.808Z",
+      "englishSummary": {
+        "category": "Feature update",
+        "headline": "Android native authentication V2 guidance now uses the latest MSAL release",
+        "summary": "The documentation replaces the fixed MSAL for Android 8.7.0 prerequisite with the latest stable release, adds Kotlin guidance, and explains handling AuthMethodSelectionRequired.",
+        "adminImpact": "Teams implementing Android native authentication V2 should review the updated MSAL requirement and auth-method selection handling.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity-platform/how-to-native-authentication-configure-app.md",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 3,
+      "changes": 6,
+      "patch": "diff --git a/docs/identity-platform/how-to-native-authentication-configure-app.md b/docs/identity-platform/how-to-native-authentication-configure-app.md\nindex aadc5b0f0f3..bb34f89be77 100644\n--- a/docs/identity-platform/how-to-native-authentication-configure-app.md\n+++ b/docs/identity-platform/how-to-native-authentication-configure-app.md\n@@ -2,8 +2,8 @@\n title: Configure an app for Embedded native authentication\n description: Register an application, enable native authentication, associate a user flow, and prepare permissions and policies for direct API calls.\n ms.topic: how-to\n-ms.custom: msecd-doc-authoring-1030\n-ms.date: 11/17/2026\n+ms.custom: msecd-doc-authoring-1033\n+ms.date: 12/17/2026\n ai-usage: ai-generated\n #customer intent: As an application developer, I want to configure a direct API application so that I can run native authentication journeys in my external tenant.\n ---\n@@ -119,7 +119,7 @@ Inline method registration has a separate contract from profile attribute collec\n \n ## Verify the configuration\n \n-Use the [API reference](reference-native-authentication.md) for a direct integration, run the [React Next.js quickstart](quickstart-native-authentication.md), or [integrate MSAL into an iOS app](how-to-native-authentication-ios.md). Validate the selected integration with your application and user flow.\n+Use the [API reference](reference-native-authentication.md) for a direct integration. For an SDK integration, run the [React Next.js quickstart](quickstart-native-authentication.md) or follow the guide for [Android](how-to-native-authentication-android.md) or [iOS](how-to-native-authentication-ios.md). Validate the selected integration with your application and user flow.\n \n 1. Start authorization. An unauthenticated request normally returns `401 InsufficientAuthorization` with a continuation token and enabled journey links.\n 1. Confirm that the intended journey link is present. If it isn't, check the app's user-flow association and policy configuration instead of constructing a missing URL.\n",
+      "baseCommitSha": "5cff9a1f3cd25945042bc46a94a84fbf39f84a91",
+      "commitSha": "ea07e41fb12729d883b724b129da7e6b682f0d70",
+      "commitMessage": "External ID: Document embedded native authentication V2 on Android (#15331)",
+      "commitAuthor": "Disha Janardhan",
+      "commitDate": "2026-12-17 22:27:36 +0530",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/how-to-native-authentication-configure-app.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/how-to-native-authentication-configure-app",
+      "eventId": "entra-docs:ea07e41fb12729d883b724b129da7e6b682f0d70:modified:docs/identity-platform/how-to-native-authentication-configure-app.md",
+      "firstSeenAt": "2026-12-17T20:20:44.819Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Native authentication documentation adds an Android integration link",
+        "summary": "The configuration guide now distinguishes direct API integration from SDK integration and links SDK users to Android, iOS, and React Next.js guides. Documentation metadata was also updated.",
+        "adminImpact": "Administrators can use the Android-specific guide when selecting an SDK integration; no action is required.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity/saas-apps/datadog-provisioning-tutorial.md",
+      "status": "modified",
+      "additions": 20,
+      "deletions": 5,
+      "changes": 25,
+      "patch": "diff --git a/docs/identity/saas-apps/datadog-provisioning-tutorial.md b/docs/identity/saas-apps/datadog-provisioning-tutorial.md\nindex ea7ca6f39d8..1a5a613728b 100644\n--- a/docs/identity/saas-apps/datadog-provisioning-tutorial.md\n+++ b/docs/identity/saas-apps/datadog-provisioning-tutorial.md\n@@ -10,11 +10,6 @@ ms.date: 12/02/2026\n \n This article describes the steps you need to perform in both Datadog and Microsoft Entra ID to configure automatic user provisioning. When configured, Microsoft Entra ID automatically provisions and de-provisions users to [Datadog](https://www.datadog.com/) using the Microsoft Entra provisioning service. For important details on what this service does, how it works, and frequently asked questions, see [Automate user provisioning and deprovisioning to SaaS applications with Microsoft Entra ID](~/identity/app-provisioning/user-provisioning.md). \n \n-> [!IMPORTANT]\n-\n->To improve the security posture of application provisioning, Microsoft is retiring the **OAuth 2.0 Authorization Code Grant** for this application. **Migrate affected provisioning jobs to Workload Identity based\n-authentication by March 31, 2027**, to avoid disruption to provisioning. After this date, provisioning jobs that continue to use Authorization Code Grant might stop working and could eventually be removed from the service. **This change doesn't affect SSO.** Existing provisioned users can continue signing in, but new users won't be provisioned and changes to existing users and groups won't be synchronized while provisioning isn't functioning.\n-\n \n ## Supported capabilities\n \n@@ -27,6 +22,9 @@ Datadog supports the following provisioning and access capabilities:\n > * [Single sign-on](datadog-tutorial.md) to Datadog (recommended).\n > * long lived bearer token and workload identity federation (WIF) authentication supported.\n \n+> [!NOTE]\n+> Group provisioning is turned off by default. To provision groups and group memberships to Datadog, enable group provisioning under **Mappings** in your Datadog provisioning configuration. For steps, see [Configure automatic user provisioning to Datadog](#step-5-configure-automatic-user-provisioning-to-datadog).\n+\n ## Prerequisites\n \n The scenario outlined in this article assumes that you already have the following prerequisites:\n@@ -122,6 +120,23 @@ workload identity setup guide](https://github.com/AzureAD/SCIMReferenceCode/blob\n    |emails[type eq \"work\"].value|String|||\n    |name.formatted|String|||\n \n+1. **Optional**: To provision groups to Datadog, enable group provisioning. Group provisioning is turned off by default.\n+\n+   1. Under the **Mappings** section, select **Provision Microsoft Entra ID Groups**.\n+   1. Set **Enabled** to **Yes**.\n+   1. Select **Save**.\n+\n+   > [!NOTE]\n+   > If you don't enable group provisioning, only users are provisioned to Datadog. Existing user provisioning isn't affected by this setting.\n+\n+1. Review the group attributes that are synchronized from Microsoft Entra ID to Datadog in the **Attribute-Mapping** section. The attributes selected as **Matching** properties are used to match the groups in Datadog for update operations. Select the **Save** button to commit any changes.\n+\n+   |Attribute|Type|Supported for filtering|Required by Datadog|\n+   |---|---|---|---|\n+   |displayName|String|&check;|&check;|\n+   |externalId|String|||\n+   |members|Reference|||\n+\n 1. To configure scoping filters, see the [Define scoping filters for provisioning user accounts](~/identity/app-provisioning/define-conditional-rules-for-provisioning-user-accounts.md).\n \n 1. Use [on-demand provisioning](~/identity/app-provisioning/provision-on-demand.md) to validate sync with a small number of users before deploying more broadly in your organization.  \n",
+      "baseCommitSha": "5cff9a1f3cd25945042bc46a94a84fbf39f84a91",
+      "commitSha": "983a16e70757738e2693422a5083d343a9993c49",
+      "commitMessage": "Update datadog-provisioning-tutorial.md",
+      "commitAuthor": "Hamsika-45",
+      "commitDate": "2026-12-17 22:09:36 +0530",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/saas-apps/datadog-provisioning-tutorial.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/saas-apps/datadog-provisioning-tutorial",
+      "eventId": "entra-docs:983a16e70757738e2693422a5083d343a9993c49:modified:docs/identity/saas-apps/datadog-provisioning-tutorial.md",
+      "firstSeenAt": "2026-12-17T20:20:44.833Z",
+      "englishSummary": {
+        "category": "Retirement",
+        "headline": "Datadog provisioning requires migration from OAuth 2.0 Authorization Code Grant",
+        "summary": "The documentation says affected Datadog provisioning jobs must migrate to Workload Identity-based authentication by March 31, 2027, or provisioning may be disrupted. It also adds instructions for optionally enabling group provisioning, which is disabled by default.",
+        "adminImpact": "Migrate affected provisioning jobs by March 31, 2027. Enable group provisioning under Mappings only if groups and memberships should be provisioned to Datadog.",
+        "actionRequired": true,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
     }
   ],
   "deletedFiles": [],
   "messageCenterItems": [],
   "summary": {
-    "totalCommits": 4,
-    "totalFiles": 16,
+    "totalCommits": 11,
+    "totalFiles": 26,
     "authors": [
       "Alexander Pavlovsky",
+      "Disha Janardhan",
+      "Hamsika-45",
       "Jyothi Gangadhar",
+      "Rasika More",
       "Yongdi Wang",
-      "jyothig123"
+      "jyothig123",
+      "marinasanchezz1"
     ]
   },
   "englishSummary": {
-    "overview": "Today's report includes 3 new, 13 updated, and 0 removed Microsoft Entra documentation files across 3 documentation areas.",
+    "overview": "Today's report includes 4 new, 22 updated, and 0 removed Microsoft Entra documentation files across 5 documentation areas.",
     "groups": [
       {
         "category": "New feature",
         "title": "identity-platform",
-        "summary": "New documentation covers the V2 JavaScript SDK’s sign-up, sign-in, password reset, MFA, result states, error handling, prerequisites, and V1 migration. It requires MSAL Browser 5.31.0 or later. The documentation adds an Angular tutorial covering JavaScript native authentication V2, including sign-up, sign-in, MFA, password reset, and authentication-method registration flows. A new tutorial explains how to configure a React Next.js sample with the JavaScript SDK for sign-up, sign-in, MFA, password reset, and authentication-method registration. It covers prerequisites, local CORS proxy setup, configuration, result handling, and testing. The documentation now explains HAL link resolution, requi",
+        "summary": "New documentation covers the V2 JavaScript SDK’s sign-up, sign-in, password reset, MFA, result states, error handling, prerequisites, and V1 migration. It requires MSAL Browser 5.31.0 or later. The documentation adds an Angular tutorial covering JavaScript native authentication V2, including sign-up, sign-in, MFA, password reset, and authentication-method registration flows. A new tutorial explains how to configure a React Next.js sample with the JavaScript SDK for sign-up, sign-in, MFA, password reset, and authentication-method registration. It covers prerequisites, local CORS proxy setup, configuration, result handling, and testing. A new Kotlin guide explains how Android apps implement si",
         "sourceFiles": [
           "docs/identity-platform/concept-native-authentication-javascript-sdk.md",
           "docs/identity-platform/tutorial-native-authentication-angular.md",
           "docs/identity-platform/tutorial-native-authentication-react.md",
+          "docs/identity-platform/how-to-native-authentication-android.md",
           "docs/identity-platform/concept-native-authentication-cors.md",
           "docs/identity-platform/concept-native-authentication.md",
           "docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
           "docs/identity-platform/how-to-native-authentication-cors-azure-functions.md",
           "docs/identity-platform/how-to-native-authentication-cors-front-door.md",
           "docs/identity-platform/how-to-native-authentication-cors-local.md",
-          "docs/identity-platform/quickstart-native-authentication.md"
+          "docs/identity-platform/quickstart-native-authentication.md",
+          "docs/identity-platform/concept-native-authentication.md",
+          "docs/identity-platform/how-to-migrate-native-authentication-v1-v2.md",
+          "docs/identity-platform/how-to-native-authentication-configure-app.md"
         ]
       },
       {
@@ -470,13 +738,33 @@
           "docs/id-governance/access-reviews-downloadable-review-history.md",
           "docs/id-governance/access-reviews-downloadable-review-history.md"
         ]
+      },
+      {
+        "category": "Doc update",
+        "title": "identity/authentication",
+        "summary": "The guidance now explains using Evaluation to validate authentication requests, then switching to Production with a low provider-traffic percentage before gradually increasing it after successful SMS or voice verification. The SMS and voice retirement guidance now links directly to the available telephony providers section, including Soprano and Telesign. The documentation removes private-preview wording and now lists Soprano and Telesign among the available SMS and voice authentication telephony providers.",
+        "sourceFiles": [
+          "docs/identity/authentication/choose-your-own-telephony-set-up.md",
+          "docs/identity/authentication/concept-sms-voice-retirement.md",
+          "docs/identity/authentication/concept-sms-voice-retirement.md"
+        ]
+      },
+      {
+        "category": "Retirement",
+        "title": "identity/saas-apps",
+        "summary": "The documentation says OAuth 2.0 Authorization Code Grant authentication is being retired for Taskize Connect provisioning. Affected jobs must use workload identity-based or client credentials authentication. The tutorial now documents OAuth2 client credentials grant support and instructs administrators to enter the tenant URL, client identifier, client secret, and OAuth token endpoint from Meta work accounts. The documentation says affected Datadog provisioning jobs must migrate to Workload Identity-based authentication by March 31, 2027, or provisioning may be disrupted. It also adds instructions for optionally enabling group provisioning, which is disabled by default.",
+        "sourceFiles": [
+          "docs/identity/saas-apps/taskize-connect-provisioning-tutorial.md",
+          "docs/identity/saas-apps/facebook-work-accounts-provisioning-tutorial.md",
+          "docs/identity/saas-apps/datadog-provisioning-tutorial.md"
+        ]
       }
     ],
     "highlights": [
       {
         "category": "New feature",
         "headline": "identity-platform",
-        "detail": "New documentation covers the V2 JavaScript SDK’s sign-up, sign-in, password reset, MFA, result states, error handling, prerequisites, and V1 migration. It requires MSAL Browser 5.31.0 or later. The documentation adds an Angular tutorial covering JavaScript native authentication V2, including sign-up, sign-in, MFA, password reset, and authentication-method registration flows. A new tutorial explains how to configure a React Next.js sample with the JavaScript SDK for sign-up, sign-in, MFA, password reset, and authentication-method registration. It covers prerequisites, local CORS proxy setup, configuration, result handling, and testing. The documentation now explains HAL link resolution, requi"
+        "detail": "New documentation covers the V2 JavaScript SDK’s sign-up, sign-in, password reset, MFA, result states, error handling, prerequisites, and V1 migration. It requires MSAL Browser 5.31.0 or later. The documentation adds an Angular tutorial covering JavaScript native authentication V2, including sign-up, sign-in, MFA, password reset, and authentication-method registration flows. A new tutorial explains how to configure a React Next.js sample with the JavaScript SDK for sign-up, sign-in, MFA, password reset, and authentication-method registration. It covers prerequisites, local CORS proxy setup, configuration, result handling, and testing. A new Kotlin guide explains how Android apps implement si"
       },
       {
         "category": "Feature update",
@@ -487,6 +775,16 @@
         "category": "Doc update",
         "headline": "id-governance",
         "detail": "The documentation now states that access review data is retained for a rolling 12-month period and that data older than 12 months is unavailable. The documentation now states that access review data is retained for a rolling one-year period and only data from the past year is available."
+      },
+      {
+        "category": "Doc update",
+        "headline": "identity/authentication",
+        "detail": "The guidance now explains using Evaluation to validate authentication requests, then switching to Production with a low provider-traffic percentage before gradually increasing it after successful SMS or voice verification. The SMS and voice retirement guidance now links directly to the available telephony providers section, including Soprano and Telesign. The documentation removes private-preview wording and now lists Soprano and Telesign among the available SMS and voice authentication telephony providers."
+      },
+      {
+        "category": "Retirement",
+        "headline": "identity/saas-apps",
+        "detail": "The documentation says OAuth 2.0 Authorization Code Grant authentication is being retired for Taskize Connect provisioning. Affected jobs must use workload identity-based or client credentials authentication. The tutorial now documents OAuth2 client credentials grant support and instructs administrators to enter the tenant URL, client identifier, client secret, and OAuth token endpoint from Meta work accounts. The documentation says affected Datadog provisioning jobs must migrate to Workload Identity-based authentication by March 31, 2027, or provisioning may be disrupted. It also adds instructions for optionally enabling group provisioning, which is disabled by default."
       }
     ],
     "generatedBy": "fallback"
