@@ -1,0 +1,301 @@
+{
+  "newFiles": [
+    {
+      "filename": "docs/identity-platform/oauth-oidc-protocol-versions.md",
+      "status": "added",
+      "additions": 153,
+      "deletions": 0,
+      "changes": 153,
+      "patch": "diff --git a/docs/identity-platform/oauth-oidc-protocol-versions.md b/docs/identity-platform/oauth-oidc-protocol-versions.md\nnew file mode 100644\nindex 00000000000..d4f50de1dd0\n--- /dev/null\n+++ b/docs/identity-platform/oauth-oidc-protocol-versions.md\n@@ -0,0 +1,153 @@\n+---\n+title: OAuth and OIDC protocol versions and standards support\n+description: Compare Microsoft identity platform OAuth 2.0 endpoints with the OAuth 2.1 profile (2026-08), and learn which endpoints and validation rules to use.\n+ms.date: 12/16/2026\n+ms.reviewer: wibartle\n+ms.topic: concept-article\n+ai-usage: ai-assisted\n+# Customer intent: As an app or MCP developer, I want to understand how the Microsoft identity platform protocol versions differ and which standards each one supports, so that I can choose the right endpoints and validate responses correctly.\n+---\n+\n+# OAuth and OpenID Connect protocol versions and standards support\n+\n+The Microsoft identity platform offers three versions of its OAuth and OpenID Connect (OIDC) sign-in endpoints: **v1.0**, **v2.0**, and the **OAuth 2.1 profile (2026-08)**, which extends the v2.0 model.\n+\n+The 2026-08 profile adds the discovery metadata and security defaults that modern clients—such as Model Context Protocol (MCP) clients and AI agents—expect, without changing access tokens or breaking existing apps.\n+\n+## Which version should you use?\n+\n+* **Using MSAL?** Keep using a [Microsoft Authentication Library (MSAL)](msal-overview.md). MSAL picks the right endpoints and handles validation for you.\n+* **Building a new app, MCP client, or MCP server?** Use the **OAuth 2.1 profile (2026-08)**. Its discovery metadata advertises PKCE and issuer checks that modern clients require.\n+* **Running an existing v1.0 or v2.0 app?** You don't need to move right away, but upgrading to OAuth 2.1 gives your app stronger security defaults.\n+* **Validating access tokens in a web API or MCP server?** Your validation code stays the same. Access tokens still use the version configured in the [app manifest](/graph/api/resources/apiapplication) (`requestedAccessTokenVersion`).\n+\n+| Version | Guidance | Endpoint path |\n+| --- | --- | --- |\n+| v1.0 | Supported for existing apps. Moving to OAuth 2.1 provides stronger security and modern standards support. | `/oauth2/authorize` |\n+| v2.0 | Supported for existing apps, including implicit or password (ROPC) flows. Moving to OAuth 2.1 provides stronger security defaults. | `/oauth2/v2.0/authorize` |\n+| 2026-08 | Recommended for new apps, MCP clients and servers, and existing apps upgrading to OAuth 2.1. | `/oauth21/2026-08/authorize` |\n+\n+## How dated profile revisions work\n+\n+* **Opt in by URL:** Call the `/oauth21/2026-08/` endpoints to use the profile. Apps that don't use the new endpoints see no change.\n+* **Dated revisions:** `2026-08` identifies a Microsoft identity platform revision, not an OAuth specification version or a token version. Future breaking changes use a new date path so you upgrade on your own schedule.\n+* **Client sign-in only:** Discovery, sign-in endpoints, and the ID token `iss` change together. Access tokens don't change.\n+* **Cross-version token support:** Authorization codes and refresh tokens issued on one version work on another, so switching doesn't sign users out.\n+\n+## Endpoints for the 2026-08 profile\n+\n+For the global Azure cloud, use this base URL (for sovereign clouds, see [National clouds](authentication-national-cloud.md)):\n+\n+```\n+https://login.microsoftonline.com/{tenant}/oauth21/2026-08\n+```\n+\n+Replace `{tenant}` with a tenant ID, a verified domain name, `common`, `organizations`, or `consumers`, and read the endpoint URLs (authorization, token, signing keys, sign-out, and device authorization) from the discovery metadata document.\n+\n+Discovery metadata is available at three URLs that return the exact same JSON document:\n+\n+```\n+https://login.microsoftonline.com/{tenant}/oauth21/2026-08/.well-known/openid-configuration\n+https://login.microsoftonline.com/.well-known/openid-configuration/{tenant}/oauth21/2026-08\n+https://login.microsoftonline.com/.well-known/oauth-authorization-server/{tenant}/oauth21/2026-08\n+```\n+\n+### External tenants\n+\n+For external tenants in Microsoft Entra External ID, the profile runs on your tenant's `ciamlogin.com` host with this issuer:\n+\n+```\n+https://{tenant-id}.ciamlogin.com/{tenant-id}/oauth21/2026-08\n+```\n+\n+If your client checks that the metadata `issuer` matches the base URL it called, use `{tenant-id}.ciamlogin.com` instead of `{subdomain}.ciamlogin.com`.\n+\n+## What changes from v2.0\n+\n+| Area | v2.0 | 2026-08 |\n+| --- | --- | --- |\n+| PKCE | Optional for most apps. | Required whenever `response_type` includes `code`. Use `S256` (metadata also lists `plain`). |\n+| Implicit flow (`token` in `response_type`) | Supported if enabled. | Removed. Use [authorization code flow](v2-oauth2-auth-code-flow.md) with PKCE. |\n+| Hybrid flow (`code id_token`) | Supported if ID tokens are enabled. | Unchanged. |\n+| [Password sign-in (ROPC)](v2-oauth-ropc.md) (`grant_type=password`) | Supported. | Removed. |\n+| Sign-in response `iss` | Not returned. | Returned. Matches the metadata `issuer`. |\n+| Sign-in response `session_state` | Returned. | Removed. Use the ID token's `sid` claim instead (included by default). |\n+| Redirect URI matching | Accepts encoded variants. | Exact match, including encoded characters. For example, `.../callback%2Fadmin` doesn't match `.../callback/admin`. |\n+| Metadata `issuer` (`common` or `organizations`) | Placeholder with `{tenantid}`. | Actual base URL, such as `.../common/oauth21/2026-08`. |\n+| ID token `iss` | Ends in `/v2.0`. | Ends in `/oauth21/2026-08` (`ver` stays `2.0`). |\n+| Access tokens | Format from [app manifest](/graph/api/resources/apiapplication). | Unchanged. |\n+\n+Per the [OAuth 2.1 draft](https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-15.html#section-10.2), you can omit `redirect_uri` on the token request if the sign-in request used PKCE and an exact match to a registered redirect URI.\n+\n+### Client assertion audience\n+\n+If your app authenticates with a signed JWT client assertion (`private_key_jwt`), set the `aud` claim to the authorization server's issuer URL (for example, `https://login.microsoftonline.com/{tenant-id}/oauth21/2026-08`), with no query string or fragment.\n+\n+* **Registered apps** can still use the 2026-08 token endpoint URL on `login.microsoftonline.com` (or your tenant's `ciamlogin.com` host) for compatibility.\n+* **Apps using a [Client ID Metadata Document (CIMD)](~/agent-id/client-id-metadata-documents.md)** on 2026-08 must use the issuer URL.\n+\n+## What's new in discovery metadata\n+\n+Compared with v2.0, the 2026-08 discovery document adds or updates these key fields:\n+\n+| Field | Why it matters |\n+| --- | --- |\n+| `issuer` | Lets clients verify the discovery document and sign-in responses. |\n+| `authorization_response_iss_parameter_supported` | Set to true so clients check the issuer parameter on sign-in callbacks. |\n+| `code_challenge_methods_supported` | Advertises PKCE support (plain and S256), which MCP clients check before sign-in. |\n+| `response_types_supported` | Lists code, id_token, and code id_token (implicit token responses are removed). |\n+| `client_id_metadata_document_supported` | Advertises [Client ID Metadata Documents (CIMD)](~/agent-id/client-id-metadata-documents.md) support. |\n+\n+To view the full live JSON document for `common`, open `https://login.microsoftonline.com/common/oauth21/2026-08/.well-known/openid-configuration` in a browser or HTTP client.\n+\n+## Issuer values by tenant type\n+\n+The `{tenant}` value in your base URL determines the issuer returned at each step:\n+\n+| `{tenant}` in base URL | Metadata `issuer` | Sign-in response `iss` | ID token `iss` |\n+| --- | --- | --- | --- |\n+| Tenant ID | Uses the tenant ID. | Same as metadata. | Same as metadata. |\n+| Domain name or `consumers` | Uses the tenant ID. | Same as metadata. | Same as metadata. |\n+| `common` or `organizations` | Uses the value from the request, such as `.../common/oauth21/2026-08`. | Same as metadata. | Uses the signed-in user's tenant ID. |\n+\n+For personal Microsoft accounts (`consumers`), the tenant ID is `9188040d-6c67-4c5b-b112-36a304b66dad`.\n+\n+### How to validate the issuer\n+\n+1. **Discovery metadata:** Use a tenant ID, `common`, or `organizations` in your base URL so the metadata `issuer` matches the URL you called. For personal accounts, use the tenant ID `9188040d-6c67-4c5b-b112-36a304b66dad`.\n+1. **Sign-in response:** Verify that `iss` matches the metadata `issuer` (or your configured issuer), and reject mismatches. This lets clients that talk to multiple identity providers confirm who sent the sign-in response.\n+1. **ID token:** For a single tenant, `iss` must match the metadata `issuer`. For `common` or `organizations`, see [Validate the issuer for multitenant applications](access-tokens.md#multitenant-applications).\n+\n+## Standards support\n+\n+The `2026-08` profile supports these standards:\n+\n+| Standard | What it gives you |\n+| --- | --- |\n+| [OAuth 2.1 (draft 15)](https://www.ietf.org/archive/id/draft-ietf-oauth-v2-1-15.html) | Sign-in follows the OAuth 2.1 rules: PKCE on every authorization code sign-in, exact redirect URI matching, and no implicit or password flows. |\n+| [RFC 8414: Authorization Server Metadata](https://www.rfc-editor.org/rfc/rfc8414.html) | Standard discovery, with an `issuer` that matches the URL you called. |\n+| [RFC 9207: Issuer Identification](https://www.rfc-editor.org/rfc/rfc9207.html) | An `iss` value in every sign-in response, so your app can confirm who sent it. |\n+| [OpenID Connect Discovery 1.0](https://openid.net/specs/openid-connect-discovery-1_0.html) | Standard discovery for a tenant ID, `common`, and `organizations`. |\n+| [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html) | Standard ID tokens. To check `iss`, see [How to validate the issuer](#how-to-validate-the-issuer). |\n+| [MCP authorization (2025-11-25)](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) | The discovery metadata MCP clients check before sign-in, including PKCE support. |\n+| [Client ID Metadata Documents](~/agent-id/client-id-metadata-documents.md) | Lets clients identify themselves with a URL instead of registering first. |\n+\n+The v1.0 and v2.0 endpoints don't change.\n+\n+## Checklist: Move your app to the 2026-08 profile\n+\n+1. **Update your base URL** to `https://login.microsoftonline.com/{tenant}/oauth21/2026-08`, or update MSAL to the latest version.\n+1. **Send PKCE (`S256`)** on every sign-in request that returns a code.\n+1. **Remove implicit flow and password sign-in (ROPC) calls** and use authorization code flow with PKCE (or another supported grant).\n+1. **Validate the issuer** in discovery metadata, sign-in responses (`iss`), and ID tokens.\n+1. **Use `sid` instead of `session_state`** for session tracking and front-channel sign-out.\n+1. **Use exact redirect URIs** that match your app registration, including encoded characters.\n+1. **Ignore unknown metadata fields** so future additions don't break discovery.\n+1. **Leave web APIs unchanged** because access tokens still use the version configured in the app manifest.\n+\n+## Related content\n+\n+* [OAuth 2.0 and OpenID Connect protocols on the Microsoft identity platform](v2-protocols.md)\n+* [OpenID Connect on the Microsoft identity platform](v2-protocols-oidc.md)\n+* [Secure an MCP server with Microsoft Entra ID](~/agent-id/secure-mcp-server-with-entra-id.md)\n+* [Client ID Metadata Documents in Microsoft Entra ID](~/agent-id/client-id-metadata-documents.md)\n",
+      "baseCommitSha": "bb672af42175499c00aa485c292e080f16ebf2cc",
+      "commitSha": "7571a78a77bde880fc5d3243a3d4c06614fac941",
+      "commitMessage": "OAuth 2.1 profile (2026-08): add protocol versions and standards support page; update MCP guidance (#15142)",
+      "commitAuthor": "Ernest",
+      "commitDate": "2026-12-17 11:32:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/oauth-oidc-protocol-versions.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/oauth-oidc-protocol-versions",
+      "eventId": "entra-docs:7571a78a77bde880fc5d3243a3d4c06614fac941:added:docs/identity-platform/oauth-oidc-protocol-versions.md",
+      "firstSeenAt": "2026-12-18T02:22:47.776Z",
+      "englishSummary": {
+        "category": "New feature",
+        "headline": "OAuth 2.1 profile (2026-08) is documented",
+        "summary": "Microsoft Entra now documents the OAuth 2.1 profile, including new endpoint paths, discovery metadata, PKCE requirements, and changes to implicit, ROPC, issuer, and session-state behavior. Access tokens and existing applications remain unchanged.",
+        "adminImpact": "Use the profile for new applications and MCP clients or servers. Existing applications do not need immediate migration.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    }
+  ],
+  "modifiedFiles": [
+    {
+      "filename": "docs/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback.md",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 19,
+      "changes": 21,
+      "patch": "diff --git a/docs/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback.md b/docs/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback.md\nindex c1d31452698..d04a40ff132 100644\n--- a/docs/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback.md\n+++ b/docs/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback.md\n@@ -2,7 +2,7 @@\n title: Enable Microsoft Entra Connect cloud sync password writeback\n description: Learn how to enable Microsoft Entra Cloud Sync password writeback for AD-managed users and cloud-managed users provisioned to on-premises Active Directory.\n ms.topic: tutorial\n-ms.date: 12/11/2026\n+ms.date: 12/15/2026\n ms.reviewer: tilarso\n ms.custom: msecd-doc-authoring-1033\n ai-usage: ai-assisted\n@@ -86,24 +86,7 @@ Set-AADCloudSyncPasswordWritebackConfiguration -Enable $true -Credential $(Get-C\n \n ## Password operation support matrix\n \n-Supported password resets and changes write back to AD for both provisioning flows, with the differences shown in the matrix. For UPAD, an end user's forced password change is supported after an administrator reset. An administrator's forced change of their own password is supported after a reset. This doesn't establish support for a forced change solely because it is the first sign-in or the password has expired.\n-\n-| **Password operation and where it happens** | **AD-managed users synced to Microsoft Entra ID** | **Cloud-managed users provisioned to AD (UPAD, preview)** |\n-| --- | --- | --- |\n-| End user resets their own password in the **self-service password reset (SSPR) portal**. | Supported | Supported |\n-| End user voluntarily changes their password in **My Account / My Sign-ins**. | Supported | Supported |\n-| End user completes a **forced password change** at **Microsoft Entra sign-in**: at first sign-in, after an administrator reset, or when the password expires. | Supported | **Supported (after an administrator reset)** |\n-| Administrator resets their own password in the **SSPR portal**. | Supported | Supported |\n-| Administrator voluntarily changes their own password in **My Account / My Sign-ins**. | Supported | Supported |\n-| Administrator completes a **forced change of their own password** at **Microsoft Entra sign-in**: at first sign-in, after a reset, or when the password expires. | Supported | **Supported (after a reset)** |\n-| Administrator resets an end user's password in the **Microsoft Entra admin center**. | Supported | Supported |\n-| Administrator resets an end user's password through **Microsoft Graph**. | Supported | Supported |\n-| End user resets their own password through **PowerShell or Microsoft Graph**. | Not supported | Supported |\n-| Administrator resets an end user's password through **PowerShell**. | Not supported | Supported |\n-| Administrator resets an end user's password in the **Microsoft 365 admin center**. | Not supported | N/A |\n-| Administrator resets their own or another administrator's password with the **administrator password-reset tool**. | Not supported | N/A |\n-\n-Operation support doesn't grant permission to reset an account's password. The caller must meet the selected interface's authorization requirements, and the password operation must succeed before writeback can occur. Password writeback must be enabled, and the UPAD user's AD account must exist. An SSPR reset also requires the user to meet SSPR requirements; those requirements don't apply to other supported UPAD password operations.\n+[!INCLUDE [Cloud Sync password writeback operation support matrix](~/includes/entra-cloud-sync-password-writeback-operations-matrix.md)]\n \n <a name='validation-scenarios'></a>\n \n",
+      "baseCommitSha": "7571a78a77bde880fc5d3243a3d4c06614fac941",
+      "commitSha": "2980023067fdce96609416514a46f4f3a00d75ca",
+      "commitMessage": "Move Cloud Sync password writeback matrix into shared include (#15304)",
+      "commitAuthor": "Dhanyah Krishnamoorthy",
+      "commitDate": "2026-12-17 14:10:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback",
+      "eventId": "entra-docs:2980023067fdce96609416514a46f4f3a00d75ca:modified:docs/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback.md",
+      "firstSeenAt": "2026-12-18T02:22:47.742Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Cloud Sync password writeback matrix moved to shared documentation",
+        "summary": "The page now references a shared include for the password writeback support matrix, and its metadata date changed from December 11 to December 15, 2026.",
+        "adminImpact": "Use the matrix on this page when checking supported Cloud Sync password writeback operations.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity/hybrid/cloud-sync/how-to-configure-password-writeback.md",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "changes": 4,
+      "patch": "diff --git a/docs/identity/hybrid/cloud-sync/how-to-configure-password-writeback.md b/docs/identity/hybrid/cloud-sync/how-to-configure-password-writeback.md\nindex 87ae26d6a24..f883b071dee 100644\n--- a/docs/identity/hybrid/cloud-sync/how-to-configure-password-writeback.md\n+++ b/docs/identity/hybrid/cloud-sync/how-to-configure-password-writeback.md\n@@ -6,7 +6,7 @@ ms.author: dhanyahk\n ms.service: entra-id\n ms.subservice: hybrid-cloud-sync\n ms.topic: how-to\n-ms.date: 12/11/2026\n+ms.date: 12/15/2026\n ms.custom: msecd-doc-authoring-1033\n ai-usage: ai-generated\n #customer intent: As a hybrid identity administrator, I want to configure password writeback for cloud-managed users provisioned to AD so that they can access applications that require an AD password.\n@@ -48,7 +48,7 @@ To enable password writeback for your provisioned users:\n \n ## Supported password operations\n \n-Password writeback updates the provisioned AD account when a supported password reset or change succeeds in Microsoft Entra ID. UPAD supports voluntary password changes in **My Account / My Sign-ins**. An end user's forced password change is supported after an administrator reset, and an administrator's forced change of their own password is supported after a reset. Don't assume that a forced change solely at first sign-in or password expiration is supported. For support by operation and interface, see the [password operation support matrix](../../authentication/tutorial-enable-cloud-sync-sspr-writeback.md#password-operation-support-matrix).\n+[!INCLUDE [Cloud Sync password writeback operation support matrix](~/includes/entra-cloud-sync-password-writeback-operations-matrix.md)]\n \n The **Reset password** flow in SSPR is one validation and recovery option when SSPR is configured for the user. You can also use another supported password operation, such as an administrator reset in the Microsoft Entra admin center.\n \n",
+      "baseCommitSha": "7571a78a77bde880fc5d3243a3d4c06614fac941",
+      "commitSha": "2980023067fdce96609416514a46f4f3a00d75ca",
+      "commitMessage": "Move Cloud Sync password writeback matrix into shared include (#15304)",
+      "commitAuthor": "Dhanyah Krishnamoorthy",
+      "commitDate": "2026-12-17 14:10:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/hybrid/cloud-sync/how-to-configure-password-writeback.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/hybrid/cloud-sync/how-to-configure-password-writeback",
+      "eventId": "entra-docs:2980023067fdce96609416514a46f4f3a00d75ca:modified:docs/identity/hybrid/cloud-sync/how-to-configure-password-writeback.md",
+      "firstSeenAt": "2026-12-18T02:22:47.750Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Cloud Sync password writeback support matrix moved to a shared include",
+        "summary": "The password writeback documentation now uses a shared operation support matrix, and its publication date was updated.",
+        "adminImpact": "No administrator action is required; use the shared matrix when checking supported password writeback operations.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory.md",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 3,
+      "changes": 6,
+      "patch": "diff --git a/docs/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory.md b/docs/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory.md\nindex 3d2bcce0996..5e54ced82d4 100644\n--- a/docs/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory.md\n+++ b/docs/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory.md\n@@ -1,20 +1,20 @@\n ---\n layout: Conceptual\n-title: Preserve a group's organizational unit (Preview)\n+title: Preserve a group's organizational unit\n author: dhanyahk\n ms.author: dhanyahk\n ms.reviewer: marshmacy\n ms.service: entra-id\n ms.subservice: hybrid-cloud-sync\n ms.topic: how-to\n-ms.date: 08/20/2026\n+ms.date: 12/17/2026\n description: Set up the GroupDN directory extension so a group keeps its original organizational unit and common name after you convert its Source of Authority to Microsoft Entra ID.\n ai-usage: ai-assisted\n ms.custom: msecd-doc-authoring-1023\n #customer intent: As a hybrid identity administrator, I want to capture a group's distinguished name before I convert its Source of Authority so that the group keeps its original organizational unit and name in Active Directory.\n ---\n \n-# Preserve a group's organizational unit and name when you convert Source of Authority (preview)\n+# Preserve a group's organizational unit and name when you convert Source of Authority\n \n When you convert a group's Source of Authority (SOA) to Microsoft Entra ID, the group's original organizational unit (OU) isn't detected automatically. Use the `GroupDN` directory extension to capture the group's distinguished name (DN) before you convert its SOA, then reference that extension in the OU and common name (CN) mapping expressions.\n \n",
+      "baseCommitSha": "7571a78a77bde880fc5d3243a3d4c06614fac941",
+      "commitSha": "2980023067fdce96609416514a46f4f3a00d75ca",
+      "commitMessage": "Move Cloud Sync password writeback matrix into shared include (#15304)",
+      "commitAuthor": "Dhanyah Krishnamoorthy",
+      "commitDate": "2026-12-17 14:10:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory",
+      "eventId": "entra-docs:2980023067fdce96609416514a46f4f3a00d75ca:modified:docs/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory.md",
+      "firstSeenAt": "2026-12-18T02:22:47.759Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "Preview label removed from organizational unit preservation documentation",
+        "summary": "The article’s title and heading no longer include “(Preview),” and its publication date was updated to December 17, 2026.",
+        "adminImpact": "Administrators will see the capability documented without a preview label; no action is required.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/agent-id/secure-mcp-server-with-entra-id.md",
+      "status": "modified",
+      "additions": 11,
+      "deletions": 3,
+      "changes": 14,
+      "patch": "diff --git a/docs/agent-id/secure-mcp-server-with-entra-id.md b/docs/agent-id/secure-mcp-server-with-entra-id.md\nindex 369f02f4b74..9dc07eb8a79 100644\n--- a/docs/agent-id/secure-mcp-server-with-entra-id.md\n+++ b/docs/agent-id/secure-mcp-server-with-entra-id.md\n@@ -3,7 +3,7 @@ title: Secure an MCP server with Microsoft Entra ID\n description: Learn how to protect an MCP server and check client access tokens.\n titleSuffix: Microsoft Entra Agent ID\n ms.topic: how-to\n-ms.date: 11/05/2026\n+ms.date: 12/16/2026\n ms.reviewer: dastrock\n ai-usage: ai-assisted\n #customer-intent: As an MCP server developer, I want to protect my server with Microsoft Entra ID so that only authorized clients, users, and agents can call it.\n@@ -54,11 +54,16 @@ The following example shows a minimal document for a Microsoft Entra-backed MCP\n ```\n \n - **`resource`** — The canonical MCP server URL registered as the Application ID URI. This value must match the client's OAuth `resource` parameter. For v2 access tokens, the token's `aud` is the resource application's client-ID GUID, not this URL.\n-- **`authorization_servers`** — For CIMD support, advertise the versioned identifier `https://login.microsoftonline.com/<tenant>/oauth21/2026-08`. Use your tenant ID for a server that accepts users from a single tenant, or `organizations` for a server that accepts users from any organization. Clients append `/.well-known/openid-configuration` to this URL to discover the authorization and token endpoints. This field contains an authorization server identifier, not the full discovery-document URL, and must not contain a query string or fragment. The ordinary `/v2.0` discovery identifier is used for conventional integrations, but doesn't select the versioned CIMD endpoints.\n+- **`authorization_servers`** — Use the OAuth 2.1 profile identifier: `https://login.microsoftonline.com/<tenant>/oauth21/2026-08`.\n+  - For one tenant, use your tenant ID. For any organization, use `organizations`. For an external tenant, use `https://<tenant-id>.ciamlogin.com/<tenant-id>/oauth21/2026-08`.\n+  - Enter the identifier only. Don't add `/.well-known/...`, a query string, or a fragment.\n+  - Its metadata includes the PKCE support that MCP clients check for before sign-in.\n - **`scopes_supported`** — The fully qualified delegated scopes exposed by the MCP server: the registered Application ID URI plus the exact scope name. For example, `https://mcp.contoso.com/mcp` and `mcp.access` produce `https://mcp.contoso.com/mcp/mcp.access`. List only the scopes clients need to call the server.\n - **`bearer_methods_supported`** — Set to `[\"header\"]` to indicate that clients must send the token in the `Authorization` request header.\n \n-For the full metadata format and discovery behavior, see the [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization).\n+MCP clients find the sign-in endpoints from this identifier. Microsoft Entra ID returns the same metadata at every URL that MCP clients check. To compare protocol versions, see [OAuth and OpenID Connect protocol versions](~/identity-platform/oauth-oidc-protocol-versions.md).\n+\n+For the full metadata format and discovery flow, see the [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization).\n \n On an unauthenticated request, return a `401` response whose `WWW-Authenticate` header points to the metadata document and lists the required fully qualified scope:\n \n@@ -79,6 +84,8 @@ For v2 tokens issued to your MCP server, the following claims are issued:\n | `aud` | Your resource application's client-ID GUID |\n | `scp` | The short, case-sensitive scope value, such as `mcp.access` |\n \n+The OAuth 2.1 profile doesn't change access tokens. The token version still matches the version configured on the [app manifest](/graph/api/resources/apiapplication) (`requestedAccessTokenVersion`), so `iss` for v2.0 tokens still ends in `/v2.0`.\n+\n For the complete validation checklist, see [Validate Agent ID tokens in a downstream API](how-to-validate-agent-tokens-downstream-api.md).\n \n ## Configure token validation in ASP.NET Core\n@@ -160,3 +167,4 @@ Use one of these client identity models:\n - [Configure protected web API apps](/entra/identity-platform/scenario-protected-web-api-app-configuration)\n - [Verify scopes and app roles in a protected web API](/entra/identity-platform/scenario-protected-web-api-verification-scope-app-roles)\n - [Microsoft identity platform OAuth 2.0 protocols](/entra/identity-platform/v2-protocols)\n+- [OAuth and OpenID Connect protocol versions](~/identity-platform/oauth-oidc-protocol-versions.md)\n",
+      "baseCommitSha": "bb672af42175499c00aa485c292e080f16ebf2cc",
+      "commitSha": "7571a78a77bde880fc5d3243a3d4c06614fac941",
+      "commitMessage": "OAuth 2.1 profile (2026-08): add protocol versions and standards support page; update MCP guidance (#15142)",
+      "commitAuthor": "Ernest",
+      "commitDate": "2026-12-17 11:32:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/agent-id/secure-mcp-server-with-entra-id.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/agent-id/secure-mcp-server-with-entra-id",
+      "eventId": "entra-docs:7571a78a77bde880fc5d3243a3d4c06614fac941:modified:docs/agent-id/secure-mcp-server-with-entra-id.md",
+      "firstSeenAt": "2026-12-18T02:22:47.767Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "MCP authorization guidance now documents OAuth 2.1 identifiers",
+        "summary": "The guidance adds the external-tenant identifier format, clarifies that only the identifier should be entered, explains metadata and PKCE discovery, updates the MCP specification link, and confirms OAuth 2.1 does not change access-token versions.",
+        "adminImpact": "Administrators configuring MCP authorization can use the correct identifier format and understand how clients discover sign-in endpoints and PKCE support.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/identity-platform/access-tokens.md",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 1,
+      "changes": 4,
+      "patch": "diff --git a/docs/identity-platform/access-tokens.md b/docs/identity-platform/access-tokens.md\nindex 2b322acceda..0388b002221 100644\n--- a/docs/identity-platform/access-tokens.md\n+++ b/docs/identity-platform/access-tokens.md\n@@ -1,7 +1,7 @@\n ---\n title: Access tokens in the Microsoft identity platform\n description: Learn about access tokens used in the Microsoft identity platform.\n-ms.date: 05/14/2025\n+ms.date: 12/16/2026\n ms.service: identity-platform\n ms.topic: concept-article\n #Customer intent: As a developer, I want to understand how to validate access tokens, so that I can ensure the security and integrity of the tokens being used in my application.\n@@ -183,6 +183,8 @@ For these applications, Microsoft Entra ID exposes tenant-independent versions o\n  - Validate that the `tid` claim is a GUID and the `iss` claim is of the form `https://login.microsoftonline.com/{tid}/v2.0` where `{tid}` is the exact `tid` claim. This validation ties the tenant back to the issuer and back to the scope of the signing key creating a chain of trust.\n  - Use `tid` claim when they locate data associated with the subject of the claim. In other words, the `tid` claim must be part of the key used to access the user's data.\n \n+For apps using the [OAuth 2.1 profile (2026-08)](oauth-oidc-protocol-versions.md), `/common` and `/organizations` discovery metadata return the requested path (such as `.../common/oauth21/2026-08`) instead of a `{tenantid}` placeholder. ID tokens and `/keys` entries follow the same `tid` and `{tenantid}` validation rules, using the `/oauth21/2026-08` suffix.\n+\n ### Validate the signing key issuer\n \n Applications using the v2.0 tenant-independent metadata need to validate the signing key issuer.\n",
+      "baseCommitSha": "bb672af42175499c00aa485c292e080f16ebf2cc",
+      "commitSha": "7571a78a77bde880fc5d3243a3d4c06614fac941",
+      "commitMessage": "OAuth 2.1 profile (2026-08): add protocol versions and standards support page; update MCP guidance (#15142)",
+      "commitAuthor": "Ernest",
+      "commitDate": "2026-12-17 11:32:31 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/identity-platform/access-tokens.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens",
+      "eventId": "entra-docs:7571a78a77bde880fc5d3243a3d4c06614fac941:modified:docs/identity-platform/access-tokens.md",
+      "firstSeenAt": "2026-12-18T02:22:47.774Z",
+      "englishSummary": {
+        "category": "Doc update",
+        "headline": "OAuth 2.1 discovery behavior documented",
+        "summary": "The access-token documentation now explains that OAuth 2.1 profile (2026-08) apps receive the requested path in `/common` and `/organizations` discovery metadata instead of a `{tenantid}` placeholder.",
+        "adminImpact": "Admins supporting these apps should account for the requested path when reviewing discovery metadata.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/architecture/backup-authentication-system.md",
+      "status": "modified",
+      "additions": 48,
+      "deletions": 45,
+      "changes": 93,
+      "patch": "diff --git a/docs/architecture/backup-authentication-system.md b/docs/architecture/backup-authentication-system.md\nindex 54dcde0dc5b..ff1b00c3d1a 100644\n--- a/docs/architecture/backup-authentication-system.md\n+++ b/docs/architecture/backup-authentication-system.md\n@@ -2,7 +2,8 @@\n title: Backup Authentication System for Microsoft Entra ID\n description: Explore the resilience features of Microsoft Entra ID's backup authentication system, designed to maintain authentication availability for users and services.\n ms.topic: concept-article\n-ms.date: 07/22/2025\n+ms.date: 12/15/2026\n+ai-usage: ai-assisted\n ms.reviewer: ludwignick\n ms.custom:\n   - ai-gen-docs-bap\n@@ -22,9 +23,11 @@ During an outage of the primary service, users are able to continue working with\n In addition to Microsoft applications, we support:\n \n - Native email clients on iOS and Android.\n-- Software as a service (SaaS) applications available in the app gallery, like ADP, Atlassian, AWS, GoToMeeting, Kronos, Marketo, SAP, Trello, Workday, and more.\n+- Software as a service (SaaS) applications available in the app gallery, like ADP, Atlassian, AWS, GoToMeeting, Kronos, Marketo, SAP, Trello, Salesforce, and more.\n - Selected line of business applications, based on their authentication patterns.\n \n+Application support depends on the authentication flow, application configuration, and user prerequisites. An application name alone doesn't establish that every configuration is protected.\n+\n Service to service authentication that relies on managed identities for Azure resources or are built on Azure services receive increased resilience from the backup authentication system.\n \n Microsoft is continuously expanding the number of supported scenarios.\n@@ -35,14 +38,13 @@ The backup authentication system automatically provides incremental resilience t\n \n - Native applications using the Open Authorization (OAuth) 2.0 protocol to access resource applications, such as popular non-Microsoft e-mail and IM clients like: Apple Mail, Aqua Mail, Gmail, Samsung Email, and Spark.\n - Line of business web applications configured to authenticate with OpenID Connect using only ID tokens.\n-- Web applications authenticating with the Security Assertion Markup Language (SAML) protocol, when configured for IDP-Initiated single sign-on (SSO) like: ADP, Atlassian Cloud, AWS, GoToMeeting, Kronos, Marketo, Palo Alto Networks, SAP Cloud Identity Services, Trello, Workday, and Zscaler.\n+- Web applications that use Security Assertion Markup Language (SAML) 2.0 single sign-on (SSO) for both identity provider (IdP)-initiated and service provider (SP)-initiated flows, such as Salesforce, ServiceNow, and Atlassian. Protection requires assertion-only signing, unencrypted assertions, the default signing algorithm, and no mandatory signed AuthnRequest verification. For full details, see [SAML 2.0 application requirements](backup-authentication-system-apps.md#saml-20-single-sign-on-sso).\n \n ### Non-Microsoft application types that aren't protected\n \n The following auth patterns aren't currently supported:\n \n-- Web applications that authenticate using OpenID Connect and request access tokens\n-- Web applications that use the SAML protocol for authentication, when configured as SP-Initiated SSO\n+- Web applications that authenticate using OpenID Connect and request access tokens.\n \n ## What makes a user supportable by the backup authentication system?\n \n@@ -62,9 +64,10 @@ The backup authentication system relies on metadata from a prior authentication\n \n Certain policies can't be evaluated in real-time by the backup authentication system and must rely on prior evaluations of these policies. Under outage conditions, the service uses a prior evaluation by default to maximize resilience. For example, access that is conditioned on a user having a particular role (like Application Administrator) continues during an outage based on the role the user had during that latest authentication. If the outage-only use of a previous evaluation needs to be restricted, tenant administrators can choose a strict evaluation of all Conditional Access policies, even under outage conditions, by disabling resilience defaults. This decision should be taken with care because disabling [resilience defaults](~/identity/conditional-access/resilience-defaults.md) for a given policy disables those users from using backup authentication. Resilience defaults must be reenabled before an outage occurs for the backup system to provide resilience.\n \n+With resilience defaults enabled, existing sessions can continue during an outage for up to the three-day backup window, even when a [sign-in frequency control](~/identity/conditional-access/concept-conditional-access-session.md#sign-in-frequency) is configured. Sessions aren't extended if resilience defaults are disabled for the policy, or if other Conditional Access controls or backup authentication prerequisites prevent backup authentication from being used.\n+\n Certain other types of policies don't support use of the backup authentication system. Use of the following policies reduce resilience:\n \n-- Use of the [sign-in frequency control](~/identity/conditional-access/concept-conditional-access-session.md#sign-in-frequency) as part of a Conditional Access policy.\n - Use of the [authentication methods policy](~/identity/conditional-access/concept-conditional-access-grant.md#require-authentication-strength).\n - Use of classic Conditional Access policies (deprecated — classic policies stopped functioning after July 10, 2024).\n \n@@ -104,63 +107,63 @@ The backup authentication system is supported in all cloud environments except M\n \n | App Name | Protected | Why Not protected? |\n | --- | --- | --- |\n-| ABBYY FlexiCapture 12 | No | SAML SP-initiated |\n-| Adobe Experience Manager | No | SAML SP-initiated |\n+| ABBYY FlexiCapture 12 | Yes \\* | Protected |\n+| Adobe Experience Manager | Yes \\* | Protected |\n | Adobe Identity Management (OIDC) | No | OIDC with Access Token |\n | ADP | Yes | Protected |\n-| Apple Business Manager | No | SAML SP-initiated |\n+| Apple Business Manager | Yes \\* | Protected |\n | Apple Internet Accounts | Yes | Protected |\n | Apple School Manager | No | OIDC with Access Token |\n | Aqua Mail | Yes | Protected |\n | Atlassian Cloud | Yes \\* | Protected |\n-| Blackboard Learn | No | SAML SP-initiated |\n-| Box | No | SAML SP-initiated |\n-| Brightspace by Desire2Learn | No | SAML SP-initiated |\n-| Canvas | No | SAML SP-initiated |\n-| Ceridian Dayforce HCM | No | SAML SP-initiated |\n-| Cisco AnyConnect | No | SAML SP-initiated |\n-| Cisco Webex | No | SAML SP-initiated |\n-| Citrix ADC SAML Connector for Azure AD | No | SAML SP-initiated |\n-| Clever | No | SAML SP-initiated |\n+| Blackboard Learn | Yes \\* | Protected |\n+| Box | Yes \\* | Protected |\n+| Brightspace by Desire2Learn | Yes \\* | Protected |\n+| Canvas | Yes \\* | Protected |\n+| Ceridian Dayforce HCM | Yes \\* | Protected |\n+| Cisco AnyConnect | Yes \\* | Protected |\n+| Cisco Webex | Yes \\* | Protected |\n+| Citrix ADC SAML Connector for Azure AD | Yes \\* | Protected |\n+| Clever | Yes \\* | Protected |\n | Cloud Drive Mapper | Yes | Protected |\n-| Cornerstone Single Sign-on | No | SAML SP-initiated |\n-| Docusign | No | SAML SP-initiated |\n-| Druva | No | SAML SP-initiated |\n-| F5 BIG-IP APM Azure AD integration | No | SAML SP-initiated |\n-| FortiGate SSL VPN | No | SAML SP-initiated |\n-| Freshworks | No | SAML SP-initiated |\n+| Cornerstone Single Sign-on | Yes \\* | Protected |\n+| Docusign | Yes \\* | Protected |\n+| Druva | Yes \\* | Protected |\n+| F5 BIG-IP APM Azure AD integration | Yes \\* | Protected |\n+| FortiGate SSL VPN | Yes \\* | Protected, though typical setups often use response signing or signing-algorithm overrides, which aren't protected |\n+| Freshworks | Yes \\* | Protected |\n | Gmail | Yes | Protected |\n-| Google Cloud / G Suite Connector by Microsoft | No | SAML SP-initiated |\n-| HubSpot Sales | No | SAML SP-initiated |\n+| Google Cloud / G Suite Connector by Microsoft | Yes \\* | Protected |\n+| HubSpot Sales | Yes \\* | Protected |\n | Kronos | Yes \\* | Protected |\n-| Madrasati App | No | SAML SP-initiated |\n-| OpenAthens | No | SAML SP-initiated |\n-| Oracle Fusion ERP | No | SAML SP-initiated |\n-| Palo Alto Networks - GlobalProtect | No | SAML SP-initiated |\n+| Madrasati App | Yes \\* | Protected |\n+| OpenAthens | Yes \\* | Protected |\n+| Oracle Fusion ERP | Yes \\* | Protected |\n+| Palo Alto Networks - GlobalProtect | Yes \\* | Protected |\n | Polycom - Skype for Business Certified Phone | Yes | Protected |\n-| Salesforce | No | SAML SP-initiated |\n+| Salesforce | Yes \\* | Protected |\n | Samsung Email | Yes | Protected |\n-| SAP Cloud Platform Identity Authentication | No | SAML SP-initiated |\n-| SAP Concur | Yes \\* | SAML SP-initiated |\n+| SAP Cloud Platform Identity Authentication | Yes \\* | Protected |\n+| SAP Concur | Yes \\* | Protected |\n | SAP Concur Travel and Expense | Yes \\* | Protected |\n-| SAP Fiori | No | SAML SP-initiated |\n-| SAP NetWeaver | No | SAML SP-initiated |\n-| SAP SuccessFactors | No | SAML SP-initiated |\n-| Service Now | No | SAML SP-initiated |\n-| Slack | No | SAML SP-initiated |\n-| Smartsheet | No | SAML SP-initiated |\n+| SAP Fiori | Yes \\* | Protected |\n+| SAP NetWeaver | Yes \\* | Protected |\n+| SAP SuccessFactors | Yes \\* | Protected |\n+| Service Now | Yes \\* | Protected |\n+| Slack | Yes \\* | Protected, though typical setups often use response signing or signing-algorithm overrides, which aren't protected |\n+| Smartsheet | Yes \\* | Protected |\n | Spark | Yes | Protected |\n | UKG pro | Yes \\* | Protected |\n | VMware Boxer | Yes | Protected |\n-| walkMe | No | SAML SP-initiated |\n-| Workday | No | SAML SP-initiated |\n-| Zoom | No | SAML SP-initiated |\n+| walkMe | Yes \\* | Protected |\n+| Workday | Yes \\* | Protected, though typical setups often use response signing or signing-algorithm overrides, which aren't protected |\n+| Zoom | Yes \\* | Protected |\n | Zscaler | Yes \\* | Protected |\n-| Zscaler Private Access (ZPA) | No | SAML SP-initiated |\n-| Zscaler ZSCloud | No | SAML SP-initiated |\n+| Zscaler Private Access (ZPA) | Yes \\* | Protected |\n+| Zscaler ZSCloud | Yes \\* | Protected |\n \n > [!NOTE]\n-> \\* Apps configured to authenticate with the SAML protocol are protected when using IDP-Initiated authentication. Service Provider (SP) initiated SAML configurations aren't supported\n+> \\* SAML 2.0 applications can be protected for both SP-initiated and IdP-initiated sign-ins when they follow the configuration guidance in [Application requirements for the backup authentication system](backup-authentication-system-apps.md).\n \n ### Azure resources and their status\n \n",
+      "baseCommitSha": "4bf00406cd0ed2dde3319173ab2da620f780fba7",
+      "commitSha": "bb672af42175499c00aa485c292e080f16ebf2cc",
+      "commitMessage": "docs: update backup authentication system coverage (#15310)",
+      "commitAuthor": "Ahmed Mohamed",
+      "commitDate": "2026-12-17 11:14:59 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/architecture/backup-authentication-system.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/architecture/backup-authentication-system",
+      "eventId": "entra-docs:bb672af42175499c00aa485c292e080f16ebf2cc:modified:docs/architecture/backup-authentication-system.md",
+      "firstSeenAt": "2026-12-18T02:22:47.784Z",
+      "englishSummary": {
+        "category": "Feature update",
+        "headline": "Backup authentication coverage and session behavior updated",
+        "summary": "The documentation now marks many additional SAML applications as protected, adds configuration and prerequisite requirements, and explains that existing sessions may continue for up to three days during an outage. FortiGate configurations using response signing or algorithm overrides may not be protected.",
+        "adminImpact": "Administrators should evaluate each application’s authentication flow and configuration rather than relying on its name alone. No required migration, deadline, or configuration change is stated.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "filename": "docs/architecture/backup-authentication-system-apps.md",
+      "status": "modified",
+      "additions": 21,
+      "deletions": 2,
+      "changes": 23,
+      "patch": "diff --git a/docs/architecture/backup-authentication-system-apps.md b/docs/architecture/backup-authentication-system-apps.md\nindex ce9a416c1db..5555e34fb48 100644\n--- a/docs/architecture/backup-authentication-system-apps.md\n+++ b/docs/architecture/backup-authentication-system-apps.md\n@@ -2,7 +2,8 @@\n title: 'Backup Authentication System: Application Guidelines'\n description: Learn how to configure your application to support the Microsoft Entra backup authentication system for enhanced resilience and security.\n ms.topic: concept-article\n-ms.date: 07/22/2025\n+ms.date: 12/15/2026\n+ai-usage: ai-assisted\n ms.reviewer: ludwignick\n ms.custom:\n   - sfi-ropc-nochange\n@@ -65,7 +66,25 @@ The backup authentication system doesn't currently support web applications and\n \n #### SAML 2.0 single sign-on (SSO)\n \n-The backup authentication system partially supports the Security Assertion Markup Language (SAML) 2.0 single sign-on (SSO) protocol. Flows that use the SAML 2.0 Identity Provider (IdP) Initiated flow are protected by the backup authentication system. Applications that use the [Service Provider (SP) Initiated flow](~/identity-platform/single-sign-on-saml-protocol.md), aren't currently protected by the backup authentication system.\n+The backup authentication system supports Security Assertion Markup Language (SAML) 2.0 single sign-on (SSO) for both [service provider (SP)-initiated](~/identity-platform/single-sign-on-saml-protocol.md) and identity provider (IdP)-initiated flows.\n+\n+Protection depends on the application's SAML configuration and the general [user prerequisites for backup authentication](backup-authentication-system.md#what-makes-a-user-supportable-by-the-backup-authentication-system). For example, the user must have successfully authenticated to the same application on the same device or browser within the last three days.\n+\n+##### Supported SAML configurations\n+\n+Supported applications use assertion-only signing, unencrypted assertions, and the default signing algorithm. Both standard Microsoft Entra signing certificates and custom token-signing certificates configured directly on the enterprise application are supported.\n+\n+##### Unsupported SAML configurations\n+\n+The backup authentication system doesn't support applications that require any of the following:\n+\n+- Signing the SAML response, either alone or together with the assertion.\n+- Encrypting SAML assertions.\n+- Mandatory verification of signed SAML authentication requests (AuthnRequest) for SP-initiated sign-ins.\n+- Custom signing keys configured only through a claims-mapping policy or token-issuance policy, rather than directly on the enterprise application.\n+- Signing-algorithm overrides configured on the application or through a token-issuance policy.\n+\n+WS-Federation and SAML 1.1 web SSO aren't supported.\n \n ### Workload identity authentication protocols supported by the backup authentication system\n \n",
+      "baseCommitSha": "56bebdbe25897ea88e01248bc53086bd4af3085d",
+      "commitSha": "bab5e8e9ca0462b1d8231080fa385361925d9f28",
+      "commitMessage": "Update backup authentication application requirements for SAML",
+      "commitAuthor": "Ahmed Mohamed",
+      "commitDate": "2026-12-15 14:50:14 -0800",
+      "githubUrl": "https://github.com/MicrosoftDocs/entra-docs/blob/main/docs/architecture/backup-authentication-system-apps.md",
+      "publicDocsUrl": "https://learn.microsoft.com/en-us/entra/architecture/backup-authentication-system-apps",
+      "eventId": "entra-docs:bab5e8e9ca0462b1d8231080fa385361925d9f28:modified:docs/architecture/backup-authentication-system-apps.md",
+      "firstSeenAt": "2026-12-18T02:22:47.797Z",
+      "englishSummary": {
+        "category": "Feature update",
+        "headline": "Backup authentication documentation expands SAML support details",
+        "summary": "The documentation now states that backup authentication supports both SP-initiated and IdP-initiated SAML 2.0 flows, subject to user prerequisites. It also lists supported and unsupported signing, encryption, certificate, and algorithm configurations.",
+        "adminImpact": "Administrators can use these requirements to verify whether an enterprise application's SAML configuration is covered.",
+        "actionRequired": false,
+        "generatedBy": "openai",
+        "model": "gpt-5.6-luna"
+      }
+    }
+  ],
+  "deletedFiles": [],
+  "messageCenterItems": [],
+  "summary": {
+    "totalCommits": 4,
+    "totalFiles": 8,
+    "authors": [
+      "Ahmed Mohamed",
+      "Dhanyah Krishnamoorthy",
+      "Ernest"
+    ]
+  },
+  "englishSummary": {
+    "overview": "Today's report includes 1 new, 7 updated, and 0 removed Microsoft Entra documentation files across 5 documentation areas.",
+    "groups": [
+      {
+        "category": "New feature",
+        "title": "identity-platform",
+        "summary": "Microsoft Entra now documents the OAuth 2.1 profile, including new endpoint paths, discovery metadata, PKCE requirements, and changes to implicit, ROPC, issuer, and session-state behavior. Access tokens and existing applications remain unchanged. The access-token documentation now explains that OAuth 2.1 profile (2026-08) apps receive the requested path in `/common` and `/organizations` discovery metadata instead of a `{tenantid}` placeholder.",
+        "sourceFiles": [
+          "docs/identity-platform/oauth-oidc-protocol-versions.md",
+          "docs/identity-platform/access-tokens.md"
+        ]
+      },
+      {
+        "category": "Doc update",
+        "title": "identity/authentication",
+        "summary": "The page now references a shared include for the password writeback support matrix, and its metadata date changed from December 11 to December 15, 2026.",
+        "sourceFiles": [
+          "docs/identity/authentication/tutorial-enable-cloud-sync-sspr-writeback.md"
+        ]
+      },
+      {
+        "category": "Doc update",
+        "title": "identity/hybrid",
+        "summary": "The password writeback documentation now uses a shared operation support matrix, and its publication date was updated. The article’s title and heading no longer include “(Preview),” and its publication date was updated to December 17, 2026.",
+        "sourceFiles": [
+          "docs/identity/hybrid/cloud-sync/how-to-configure-password-writeback.md",
+          "docs/identity/hybrid/cloud-sync/how-to-preserve-group-organizational-unit-entra-to-active-directory.md"
+        ]
+      },
+      {
+        "category": "Doc update",
+        "title": "agent-id",
+        "summary": "The guidance adds the external-tenant identifier format, clarifies that only the identifier should be entered, explains metadata and PKCE discovery, updates the MCP specification link, and confirms OAuth 2.1 does not change access-token versions.",
+        "sourceFiles": [
+          "docs/agent-id/secure-mcp-server-with-entra-id.md"
+        ]
+      },
+      {
+        "category": "Feature update",
+        "title": "architecture",
+        "summary": "The documentation now marks many additional SAML applications as protected, adds configuration and prerequisite requirements, and explains that existing sessions may continue for up to three days during an outage. FortiGate configurations using response signing or algorithm overrides may not be protected. The documentation now states that backup authentication supports both SP-initiated and IdP-initiated SAML 2.0 flows, subject to user prerequisites. It also lists supported and unsupported signing, encryption, certificate, and algorithm configurations.",
+        "sourceFiles": [
+          "docs/architecture/backup-authentication-system.md",
+          "docs/architecture/backup-authentication-system-apps.md"
+        ]
+      }
+    ],
+    "highlights": [
+      {
+        "category": "New feature",
+        "headline": "identity-platform",
+        "detail": "Microsoft Entra now documents the OAuth 2.1 profile, including new endpoint paths, discovery metadata, PKCE requirements, and changes to implicit, ROPC, issuer, and session-state behavior. Access tokens and existing applications remain unchanged. The access-token documentation now explains that OAuth 2.1 profile (2026-08) apps receive the requested path in `/common` and `/organizations` discovery metadata instead of a `{tenantid}` placeholder."
+      },
+      {
+        "category": "Doc update",
+        "headline": "identity/authentication",
+        "detail": "The page now references a shared include for the password writeback support matrix, and its metadata date changed from December 11 to December 15, 2026."
+      },
+      {
+        "category": "Doc update",
+        "headline": "identity/hybrid",
+        "detail": "The password writeback documentation now uses a shared operation support matrix, and its publication date was updated. The article’s title and heading no longer include “(Preview),” and its publication date was updated to December 17, 2026."
+      },
+      {
+        "category": "Doc update",
+        "headline": "agent-id",
+        "detail": "The guidance adds the external-tenant identifier format, clarifies that only the identifier should be entered, explains metadata and PKCE discovery, updates the MCP specification link, and confirms OAuth 2.1 does not change access-token versions."
+      },
+      {
+        "category": "Feature update",
+        "headline": "architecture",
+        "detail": "The documentation now marks many additional SAML applications as protected, adds configuration and prerequisite requirements, and explains that existing sessions may continue for up to three days during an outage. FortiGate configurations using response signing or algorithm overrides may not be protected. The documentation now states that backup authentication supports both SP-initiated and IdP-initiated SAML 2.0 flows, subject to user prerequisites. It also lists supported and unsupported signing, encryption, certificate, and algorithm configurations."
+      }
+    ],
+    "generatedBy": "fallback"
+  }
+}
